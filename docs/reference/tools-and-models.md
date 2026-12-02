@@ -177,6 +177,76 @@ Response headers identify the resolved model and context:
 `X-Harness-Backend-Model`, `X-Harness-Context-Window`. The profile fingerprint covers
 all configured recipes; logs identify the actual backend and effective sampling.
 
+## Test model endpoint (Settings › Test model)
+
+To try a model the main vLLM server can't run yet (for example Inkling 2 Mini before a
+vLLM release supports the GPUs), point a second endpoint at any OpenAI-compatible server:
+Unsloth or another llama.cpp build, LM Studio, or a hosted API. `GEN_URL` is unchanged.
+
+1. Start the model server. Note its base URL (ending in `/v1`) and the model ID it serves.
+   In the harness `.env`, list its host in `HARNESS_TEST_ENDPOINT_HOSTS` (comma-separated
+   `host` or `host:port`, for example `gpu-node:8888`) and restart the harness. Unset, the
+   feature is off. An admin can choose only listed hosts, so an admin account alone can't
+   send other people's test-profile chats to a server of its choosing; the list is checked
+   again on every request.
+2. In `/chat/`, open **Settings › Test model** (shown to groups with `accounts_admin`).
+   Enter the base URL, model ID, an API key if the server needs one, and optionally the
+   server's context window. Save, then **Check connection**: it lists the served models
+   and says whether yours is among them.
+3. Add profiles that use it to `profiles.local.yaml` and grant them to your group in the
+   identity config (a profile no grant lists never appears). For an A/B test, clone an
+   existing profile with a YAML merge key so only the backend differs.
+
+   A merge key (`<<: *name`) only works with an anchor (`&name`) defined earlier in the
+   same file. The tracked `profiles.yaml` sets `&it_troubleshoot`, but `profiles.local.yaml`
+   replaces that file entirely, so its own copy of the profile needs the anchor too. A live
+   file copied before the anchor was added won't have it; add it to the existing profile's
+   key line, or startup fails with `found undefined alias`:
+
+   ```yaml
+   it-troubleshoot: &it_troubleshoot   # add the anchor here if this line lacks it
+     # ...the existing profile...
+   it-troubleshoot-inkling:
+     <<: *it_troubleshoot
+     backend: test
+     token_count_mode: unsloth   # or llamacpp for a plain llama.cpp server
+     backend_presets: {}         # the Qwen presets don't apply; add one keyed by the saved model ID
+   ```
+
+   `backend_model` is replaced by the model ID saved in Settings. The merge is shallow: a
+   key you set (such as `backend_presets`) replaces the whole value from the original.
+   Before restarting, check the file with `scripts/check_config.py` (see
+   [deploy/README.md](../../deploy/README.md)); a bad alias or indentation fails there
+   instead of at startup.
+
+### Counting modes for the test endpoint
+
+Tools, compaction and research need an exact prompt-token count before every round. Pick
+the mode the test server supports:
+
+| `token_count_mode` | Server | Calls |
+|---|---|---|
+| `unsloth` | Unsloth Studio (`unsloth studio`) | `POST /v1/chat/count_tokens` with messages and tools |
+| `llamacpp` | A llama.cpp `llama-server` started with `--jinja` | `POST /apply-template`, then `POST /tokenize` of the rendered prompt |
+| `vllm` | Another vLLM server (for example a nightly build) | `POST /tokenize` |
+| `utf8_estimate` | Anything OpenAI-compatible | No call; a byte estimate, so plain chat only |
+
+Unsloth Studio runs its own llama.cpp server on a private localhost port, so its
+`/apply-template` isn't reachable; use `unsloth` mode with Studio's port. On 2026-11-27,
+Studio's count matched the prompt tokens of a real Inkling 2 Mini request exactly (136 and
+136, with one tool), and a harness research loop (search, read, cited answer) ran end to
+end through it.
+
+Everything a test profile sends goes to the test server, including knowledge base, vault
+and web results. Use tool profiles only with a server you run yourself. Studio accepts the
+harness's vLLM-only fields such as `thinking_token_budget` without error; whether it acts
+on them is not verified. `/health/ready` ignores test profiles.
+
+The endpoint is stored in the harness database (`HARNESS_CHAT_DB`), the API key in plain
+text there; it is never returned to the browser and is sent only to that endpoint, with
+its own client, so `GEN_API_KEY` never reaches it. `/health/ready` ignores test profiles.
+Changes apply to the next request; no restart is needed.
+
 ## Rollback
 
 Set `client_tools: false` or remove `local-tools` to disable the bridge. Pin backend IDs

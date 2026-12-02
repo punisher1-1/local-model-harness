@@ -12,8 +12,8 @@ import uuid
 
 import httpx
 from telemetry import record_usage, attach_accounting
-from compaction import compact_context, NOTICE
-from backend import thinking_budget
+from compaction import compact_context, count_tokens, NOTICE
+from backend import gen, thinking_budget
 from code_mcp import MAX_CODE_CHARS
 from number_check import (unverified_numbers, split_inputs, unrun_blocks, code_annotation, inputs_annotation,
                           annotation as number_annotation)
@@ -380,19 +380,13 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                         "state that it is unverified in the notes found. Return a user-facing answer, not tool-call markup."})
                 # Reserve final-answer capacity while tools can still be requested.
                 round_limit = min(remaining, round_cap) if can_call else remaining
-                token_payload = {"model": payload["model"], "messages": messages,
-                                 "add_generation_prompt": True}
-                if can_call:
-                    token_payload["tools"] = round_tools
-                if "chat_template_kwargs" in payload:
-                    token_payload["chat_template_kwargs"] = payload["chat_template_kwargs"]
                 stage = "tokenize"
                 finish_reason = None
                 content_chars = None
-                tokenized = await bounded_json(app.state.client, app.state.url[:-3] + "/tokenize", token_payload, deadline)
-                count = tokenized.get("count")
-                if type(count) is not int or count < 0:
-                    raise ResearchProtocolError("invalid_token_count")
+                try:
+                    count = await count_tokens(app, profile, payload, messages, deadline, round_tools if can_call else None)
+                except ValueError:
+                    raise ResearchProtocolError("invalid_token_count") from None
                 # All history, tool schemas, tool calls and tool results count each round.
                 if count + round_limit + profile.context_margin > profile.context_window:
                     raise HTTPException(400, "Research context budget exceeded; shorten the conversation")
@@ -412,9 +406,9 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                 if progress:
                     if round_index:
                         progress("round", "")
-                    result = await streamed_round(app.state.client, app.state.url + "/chat/completions", request_payload, deadline, progress)
+                    result = await streamed_round(gen(app).client, gen(app).url + "/chat/completions", request_payload, deadline, progress)
                 else:
-                    result = await bounded_json(app.state.client, app.state.url + "/chat/completions", request_payload, deadline)
+                    result = await bounded_json(gen(app).client, gen(app).url + "/chat/completions", request_payload, deadline)
                 stage = "validate_completion"
                 choices = result.get("choices")
                 if not isinstance(choices, list) or len(choices) != 1:

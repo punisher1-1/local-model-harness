@@ -9,7 +9,7 @@ only client is the harness on the harness host, which must send the bearer token
 | File | Purpose |
 |---|---|
 | `server.py` | FastMCP server, container invocation, output caps, token check |
-| `image/` | Runner image: Python 3.12 slim with numpy, pandas, sympy, matplotlib |
+| `image/` | Runner image: Python 3.12 slim with numpy, pandas, sympy, matplotlib, plus Terraform and ansible-lint (`iac_check.py`); see "Infrastructure checks" |
 | `harness-sandbox.service` | systemd unit (user `sandbox`, env from `/etc/harness-sandbox.env`) |
 | `selftest.py` | Escape and correctness tests against real Docker |
 | `web_server.py` | Web search (Brave) and page reader MCP server; see "Web search server" below |
@@ -46,7 +46,7 @@ Run these as root on Hermes (`ssh hermes-vm`, then `sudo -i`) unless noted.
    printf 'SANDBOX_TOKEN=%s\nSANDBOX_ALLOWED_HOSTS=<sandbox host>:*\n' "$TOKEN" > /etc/harness-sandbox.env
    chmod 600 /etc/harness-sandbox.env && echo "$TOKEN"
    ```
-6. **Run the escape tests** before the server is reachable. All 16 must pass:
+6. **Run the escape tests** before the server is reachable. All 19 must pass:
    ```bash
    cd /opt/local-ai-harness/sandbox && sudo -u sandbox -g docker /opt/harness-sandbox-venv/bin/python selftest.py <harness host>
    ```
@@ -134,6 +134,35 @@ Failed and cut-off runs show on the activity line whatever the profile, for exam
 trace as `✗ exit 1`. A run cut at the 16,000-byte output cap shows `(output truncated)`,
 and the `research_tool` log event carries `"truncated": true`. The model's own claims
 about this, such as a manifest's `OUTPUT LIMIT HIT: no`, are not checked; these lines are.
+
+## Infrastructure checks
+
+The image also carries Terraform and ansible-lint, so the model can validate Terraform
+and Ansible it writes. From `python_run`:
+```python
+from iac_check import terraform_validate, ansible_lint, terraform_providers
+terraform_validate({"main.tf": main_tf})                   # offline init, validate, fmt check
+ansible_lint({"site.yml": playbook, "roles/r/tasks/main.yml": tasks})   # --offline --strict
+```
+Each prints a report that starts with `PASS` or `FAIL` and returns True on PASS. The
+sandbox rules in `code_mcp.py` tell the model to validate infrastructure code before
+showing it and to label code it could not validate.
+
+Runs have no network, so everything is downloaded at build time:
+- **Terraform providers** come from `image/terraform-providers/*/main.tf`, one folder per
+  set (a configuration can use only one version of a provider, so AWS 5.x and 6.x have
+  their own folders). The build caches them in `/opt/terraform/plugin-cache`, and
+  `image/terraformrc` installs only from there. Add a provider to a set, or a new folder,
+  and rebuild. Registry and Git modules can't be fetched; the model is told to replace
+  them with resources or a local module.
+- **Ansible collections** come from `image/ansible-collections.yml`.
+- **Terraform** itself is pinned by `TERRAFORM_VERSION` in the Dockerfile and checked
+  against HashiCorp's SHA256SUMS.
+
+The two AWS provider lines make up most of the image's 3 GB. A validate
+with four providers took about 7 seconds and stayed within the 512 MB and 64-process
+limits. ansible-lint runs with `--strict` because the rule that checks module arguments
+(a missing required one fails at run time) is still marked experimental.
 
 ## Updating
 

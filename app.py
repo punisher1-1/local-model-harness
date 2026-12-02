@@ -47,7 +47,8 @@ the harness rules above, and where it conflicts with them those rules win.
 
 {content}"""
 from mcp_registry import HEADER as MCP_HEADER, known as known_mcp, validate_startup as validate_mcp, selected_servers, request_prompt as mcp_prompt, catalog as mcp_catalog
-from backend import BackendPreset, catalog, resolve_profile, runtime_headers, thinking_budget
+from backend import BackendPreset, Gen, GEN, catalog, gen, resolve_profile, runtime_headers, thinking_budget
+from trial_backend import client_for, resolve_test_profile
 from chat_memory import chat_save_response, is_command as is_save_command, not_saved_note, RULES as CHAT_MEMORY_RULES
 from decision_gate import DecisionPolicy, decide, decision_headers
 from client_tools import ToolCall, ToolDefinition, NamedChoice, prepare_history, RULES as CLIENT_TOOL_RULES
@@ -55,7 +56,7 @@ from telemetry import backend_metrics, record_usage, attach_accounting
 from research import ResearchPolicy, NoteStore, research_response, strip_footer, run_line
 from identity import IdentityProvider
 from sessions import COOKIE as SESSION_COOKIE, SessionStore, install_sessions
-from compaction import CompactionPolicy, compact_context, context_headers, CONTEXT_RULES, context_notice
+from compaction import CompactionPolicy, compact_context, context_headers, count_tokens, CONTEXT_RULES, context_notice, EXACT_MODES
 from memory import allowed_scopes, MemoryConfig, MemoryStore, install_routes, permissions as memory_permissions, RecallPolicy, apply_recall, recall_headers, RECALL_RULES
 
 log = logging.getLogger("uvicorn.error")
@@ -94,6 +95,8 @@ class AnswerState:
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     backend_model: str = Field(min_length=1)
+    # test: chat through the endpoint an admin sets in Settings > Test model (trial_backend.py).
+    backend: Literal["main", "test"] = "main"
     system_prompt_file: str
     rules: list[str] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list, max_length=16)
@@ -105,7 +108,8 @@ class Profile(BaseModel):
     max_output_tokens: int = Field(default=2048, gt=0)
     context_window: int = Field(default=16384, gt=0)
     context_margin: int = Field(default=256, ge=0)
-    token_count_mode: Literal["vllm", "utf8_estimate"] = "vllm"
+    # Exact: vllm (/tokenize), llamacpp (a llama.cpp server), unsloth (Unsloth Studio). Estimate: utf8_estimate.
+    token_count_mode: Literal["vllm", "llamacpp", "unsloth", "utf8_estimate"] = "vllm"
     overflow: Literal["reject", "trim_oldest"] = "reject"
     client_system_prompt: Literal["discard", "reject"] = "discard"
     allow_client_params: list[Literal["temperature", "top_p", "max_tokens", "seed"]] = Field(default_factory=list)
@@ -175,10 +179,11 @@ class Profile(BaseModel):
             raise ValueError("MCP servers require a client-tools profile without demo research")
         if self.verify_numbers != "off" and "code" not in self.mcp_servers:
             raise ValueError("verify_numbers requires the code MCP server")
-        if self.client_tools and (self.research or self.token_count_mode != "vllm" or self.overflow != "reject"):
+        exact = self.token_count_mode in EXACT_MODES
+        if self.client_tools and (self.research or not exact or self.overflow != "reject"):
             raise ValueError("Client tools require exact counting, reject overflow and no research loop")
-        if self.research and (self.token_count_mode != "vllm" or self.overflow != "reject"):
-            raise ValueError("Research requires exact vLLM token counting and reject overflow")
+        if self.research and (not exact or self.overflow != "reject"):
+            raise ValueError("Research requires exact token counting and reject overflow")
         if self.compaction.summarize_tool_results and not self.client_tools:
             raise ValueError("Tool evidence summarization requires a client-tools profile")
         if self.chat_memory and not self.memory_recall.enabled:
@@ -190,8 +195,8 @@ class Profile(BaseModel):
         if {k[6:] for k in self.decision_gate.questions if k.startswith("skill:")} - set(self.skills):
             raise ValueError("decision_gate.questions may only name skills listed in skills")
         if self.compaction.enabled:
-            if self.token_count_mode != "vllm" or self.overflow != "reject":
-                raise ValueError("Compaction requires exact vLLM counting and reject overflow")
+            if not exact or self.overflow != "reject":
+                raise ValueError("Compaction requires exact token counting and reject overflow")
             if self.compaction.max_summary_tokens + self.context_margin >= self.context_window:
                 raise ValueError("Compaction summary must leave room for source history")
         return self
@@ -393,6 +398,8 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
         async with httpx.AsyncClient(headers=headers, timeout=settings.request_timeout_seconds, transport=transport, trust_env=False, follow_redirects=False) as client:
             app.state.client = client
             app.state.url = url
+            app.state.transport = transport
+            app.state.trial_clients = {}
             app.state.decision_url, decision_key = decision_settings(settings.profiles)
             # Its own client, so the generation API key is never sent to the decision model.
             app.state.decision_client = httpx.AsyncClient(
@@ -406,6 +413,8 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
                 yield
             finally:
                 await app.state.decision_client.aclose()
+                for trial in app.state.trial_clients.values():
+                    await trial.aclose()
                 if app.state.memory:
                     await app.state.memory.pool.close()
 
@@ -434,6 +443,8 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
     install_conversations(app, auth)
     from kb_store import install_kb
     install_kb(app, auth)
+    from trial_backend import install_test_endpoint
+    install_test_endpoint(app, auth)
     install_documents(app, auth, DoclingClient.from_env(docling_transport))
 
     @app.exception_handler(HTTPException)
@@ -458,6 +469,8 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
     async def ready():
         available = await catalog(app)
         for profile in app.state.settings.profiles.values():
+            if profile.backend == "test":
+                continue  # Optional and admin-set; its absence must not fail readiness.
             if profile.backend_model == "auto":
                 await resolve_profile(app, profile, available)
             elif profile.backend_model not in available:
@@ -564,7 +577,13 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
         if saved is not None:
             return saved
         history = not_saved_note(profile, history)
-        profile = await resolve_profile(app, profile)
+        if profile.backend == "test":
+            profile, test_row = resolve_test_profile(app, profile)
+            GEN.set(Gen(client_for(app, test_row), test_row["base_url"]))
+        else:
+            profile = await resolve_profile(app, profile)
+            GEN.set(None)
+        gen_client, gen_url = gen(app).client, gen(app).url
         messages = [{"role": "system", "content": system_prompt + today_line(app.state.zone)}, *history]
         payload = {"model": profile.backend_model, "messages": messages, "stream": body.stream,
                    "temperature": profile.temperature, "top_p": profile.top_p,
@@ -629,19 +648,7 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
                 messages, compact_state = await compact_context(app, profile, payload, messages, principal, rid, payload.get("tools"))
                 payload["messages"] = messages
                 while True:
-                    if profile.token_count_mode == "vllm":
-                        token_payload = {"model": profile.backend_model, "messages": messages, "add_generation_prompt": True}
-                        if payload.get("tools"):
-                            token_payload["tools"] = payload["tools"]
-                        if "chat_template_kwargs" in profile.backend_options:
-                            token_payload["chat_template_kwargs"] = profile.backend_options["chat_template_kwargs"]
-                        token_response = await app.state.client.post(app.state.url[:-3] + "/tokenize", json=token_payload, timeout=deadline)
-                        token_response.raise_for_status()
-                        count = token_response.json()["count"]
-                        if type(count) is not int or count < 0:
-                            raise ValueError("Invalid token count")
-                    else:
-                        count = sum(len(m["content"].encode("utf-8")) + 32 for m in messages) + 32
+                    count = await count_tokens(app, profile, payload, messages, deadline, payload.get("tools"))
                     if count + payload["max_tokens"] + profile.context_margin <= profile.context_window:
                         break
                     next_user = next((i for i in range(2, len(messages)) if messages[i]["role"] == "user"), None)
@@ -649,7 +656,7 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
                         raise HTTPException(400, "Context budget exceeded; shorten the conversation or use a larger configured profile")
                     dropped += next_user - 1
                     del messages[1:next_user]
-                response = await app.state.client.send(app.state.client.build_request("POST", app.state.url + "/chat/completions", json=payload, timeout=deadline), stream=True)
+                response = await gen_client.send(gen_client.build_request("POST", gen_url + "/chat/completions", json=payload, timeout=deadline), stream=True)
                 response.raise_for_status()
                 # Lines added after the answer: the compaction notice, then the run line.
                 footer = (context_notice(compact_state) if compact_state["status"] == "compacted" else "") + (

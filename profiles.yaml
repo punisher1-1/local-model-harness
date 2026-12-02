@@ -481,6 +481,16 @@ profiles:
     client_tools: true
     request_timeout_seconds: 600
 
+  it-general:
+    # General IT question-and-answer chat (template for work deployments): explains terms,
+    # errors, vendor setup guides and pasted "copy this into your AI" text, with no guided
+    # troubleshooting workflow. Same tools, model settings and rules as it-troubleshoot;
+    # a deployment that copies it into profiles.local.yaml needs the &it_troubleshoot anchor there.
+    <<: *it_troubleshoot
+    system_prompt_file: prompts/it-general.md
+    skills: []
+    default_skill: ""
+
   local-bench:
     # Fixed test profile for benchmark prompts: change it only on purpose, and note the
     # change with the results. No memory or skills, so stored data never shifts an answer.

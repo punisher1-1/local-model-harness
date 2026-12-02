@@ -18,7 +18,8 @@ import httpx
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from backend import resolve_profile
+from trial_backend import client_for, resolve_test_profile
+from backend import Gen, GEN, gen, resolve_profile
 from compaction import bounded_json, count_tokens
 from mcp_client import trusted_url
 
@@ -153,6 +154,11 @@ def install_documents(app, auth, docling=None):
         if name not in profiles:
             raise HTTPException(404, "Unknown profile")
         principal.require_profile(name)
+        if profiles[name].backend == "test":
+            resolved, row = resolve_test_profile(app, profiles[name])
+            GEN.set(Gen(client_for(app, row), row["base_url"]))
+            return principal, resolved
+        GEN.set(None)
         return principal, await resolve_profile(app, profiles[name])
 
     def budget(profile):
@@ -350,7 +356,7 @@ def install_documents(app, auth, docling=None):
             if await count_tokens(app, resolved, payload, messages, 60) > limit:
                 raise ConversionError("A part of this document is too large for the model; split it first")
             principal.ensure_current()
-            result = await bounded_json(app.state.client, app.state.url + "/chat/completions", {**payload, "messages": messages}, 300)
+            result = await bounded_json(gen(app).client, gen(app).url + "/chat/completions", {**payload, "messages": messages}, 300)
             choice = (result.get("choices") or [{}])[0]
             content = (choice.get("message") or {}).get("content")
             if not isinstance(content, str) or not content.strip():

@@ -1,9 +1,27 @@
 """Per-request model discovery and server-owned model recipes."""
 import asyncio
+from contextvars import ContextVar
+from dataclasses import dataclass
 import json
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+
+
+@dataclass(frozen=True)
+class Gen:
+    """The model server one request generates and counts tokens with."""
+    client: httpx.AsyncClient
+    url: str  # base URL ending in /v1
+
+
+# Set for a request whose profile uses another endpoint (`backend: test`); unset means GEN_URL.
+# A context variable, so tool loops, compaction and digests follow the request without new arguments.
+GEN: ContextVar[Gen | None] = ContextVar("harness_gen", default=None)
+
+
+def gen(app):
+    return GEN.get() or Gen(app.state.client, app.state.url)
 
 
 class BackendPreset(BaseModel):

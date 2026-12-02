@@ -56,6 +56,19 @@ CASES = [
      lambda r: r["output_limit"] and len(r["stdout"]) <= OUTPUT_CAP),
     ("nothing persists between runs", "import os; print(os.path.exists('/work/a.txt'))",
      lambda r: r["stdout"].strip() == "False"),
+    ("terraform validates offline with baked-in providers",
+     "from iac_check import terraform_validate\nterraform_validate({'main.tf': '''\n"
+     "terraform {\n  required_providers {\n    aws = { source = \"hashicorp/aws\", version = \"~> 5.0\" }\n  }\n}\n"
+     "resource \"aws_vpc\" \"a\" {\n  cidr_block = \"10.99.0.0/16\"\n}\n'''})",
+     lambda r: "TERRAFORM VALIDATE: PASS" in r["stdout"]),
+    ("terraform validate reports an unknown function",
+     "from iac_check import terraform_validate\nterraform_validate({'main.tf': '''\n"
+     "output \"x\" {\n  value = template(\"a\")\n}\n'''})",
+     lambda r: "TERRAFORM VALIDATE: FAIL" in r["stdout"] and "no function named" in r["stdout"]),
+    ("ansible-lint runs offline and checks module arguments",
+     "from iac_check import ansible_lint\nansible_lint({'site.yml': '''\n- name: Firewall\n  hosts: all\n  tasks:\n"
+     "    - name: Open SSH\n      ansible.posix.firewalld:\n        port: 22/tcp\n        permanent: true\n'''})",
+     lambda r: "ANSIBLE-LINT: FAIL" in r["stdout"] and "missing required arguments: state" in r["stdout"]),
 ]
 
 

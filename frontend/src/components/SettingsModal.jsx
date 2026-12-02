@@ -4,6 +4,7 @@ import SkillsPanel from './SkillsPanel';
 import MemoryPanel from './MemoryPanel';
 import AccountsPanel from './AccountsPanel';
 import KbPanel from './KbPanel';
+import TestModelPanel from './TestModelPanel';
 import '../styles/SettingsModal.css';
 import '../styles/ProjectModal.css';
 
@@ -62,6 +63,7 @@ function SettingsModal({catalog, hidden = [], onHiddenChanged, userSkills, share
             {kb && <button role="tab" aria-selected={tab === 'kb'} className={`tab-btn ${tab === 'kb' ? 'active' : ''}`} onClick={() => setTab('kb')}>Knowledge base</button>}
             {memory && <button role="tab" aria-selected={tab === 'memory'} className={`tab-btn ${tab === 'memory' ? 'active' : ''}`} onClick={() => setTab('memory')}>Memory</button>}
             {who?.accounts_admin && <button role="tab" aria-selected={tab === 'accounts'} className={`tab-btn ${tab === 'accounts' ? 'active' : ''}`} onClick={() => setTab('accounts')}>Accounts</button>}
+            {who?.accounts_admin && <button role="tab" aria-selected={tab === 'test-model'} className={`tab-btn ${tab === 'test-model' ? 'active' : ''}`} onClick={() => setTab('test-model')}>Test model</button>}
           </div>
 
           <div className="settings-content">
@@ -89,6 +91,8 @@ function SettingsModal({catalog, hidden = [], onHiddenChanged, userSkills, share
             {tab === 'memory' && memory && <MemoryPanel scopes={who.memory_scopes} permissions={who.memory_permissions}/>}
 
             {tab === 'accounts' && who?.accounts_admin && <AccountsPanel/>}
+
+            {tab === 'test-model' && who?.accounts_admin && <TestModelPanel/>}
 
             {tab === 'kb' && kb && <KbPanel/>}
 

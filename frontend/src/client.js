@@ -292,6 +292,13 @@ export async function adminAccounts() {
 
 // The signed-in identity's memories in one scope (home, work, legacy…). The harness
 // checks the scope and the memory permission on every call.
+// Settings > Test model (/v1/admin/test-endpoint): a second endpoint for `backend: test` profiles.
+// The harness requires the accounts_admin grant and never returns the saved API key.
+export async function testEndpointRequest(path='', method='GET', body) {
+  const response=await request('/v1/admin/test-endpoint'+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  if (!response.ok) throw new Error(await failure(response, `Test endpoint request failed (HTTP ${response.status}).`));
+  return response.status===204?null:response.json();
+}
 export async function memoryRequest(scope, path='', method='GET', body) {
   const response = await request('/v1/memories' + path, {method, headers:{'X-Harness-Memory-Scope':scope, ...(body ? {'Content-Type':'application/json'} : {})}, ...(body ? {body:JSON.stringify(body)} : {})});
   if (!response.ok) throw new Error(await failure(response, `Memory request failed (HTTP ${response.status}).`));

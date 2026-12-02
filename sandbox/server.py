@@ -126,7 +126,8 @@ def build_server(allowed_hosts):
 
     @mcp.tool()
     async def python_run(code: str) -> str:
-        """Run a Python 3.12 script in a fresh sandbox with numpy, pandas, sympy and matplotlib.
+        """Run a Python 3.12 script in a fresh sandbox with numpy, pandas, sympy and matplotlib,
+        plus Terraform and ansible-lint through the iac_check module.
         No network; nothing persists between runs. Print the results you need."""
         rid = uuid.uuid4().hex[:12]
         if not code.strip() or len(code) > MAX_CODE_CHARS:

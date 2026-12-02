@@ -164,3 +164,11 @@ def test_rules_cover_quoted_forms_formula_checks_choices_and_ballparks():
     assert "test it in the same run against a direct count or simulation" in text and "print the number of mismatches" in text
     assert "Label values you choose (allocations, thresholds, assumptions) as chosen" in text
     assert "Do not state typical or ballpark figures as facts" in text
+
+
+def test_rules_require_validating_infrastructure_code():
+    text = rules_text()
+    assert "When the answer contains Terraform (HCL) or Ansible YAML, check it before answering" in text
+    assert "from iac_check import terraform_validate, ansible_lint" in text
+    assert "Fix every FAIL and run again" in text and 'label any you could not validate "not validated"' in text
+    assert "not that the design works or is secure" in text

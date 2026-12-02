@@ -31,6 +31,7 @@ Exact-ID **presets** in `profiles.yaml` apply tested settings for a known model
 | `local-tools` | Main tool-using profile; also passes client function calls back to the UI | vault, Python, knowledge base on; web search off | `home` scope |
 | `local-home` / `local-work` | Same tools, all off until a chat turns them on; separate memory scopes | vault, Python, web, knowledge base | `home` / `work` scope |
 | `it-troubleshoot` | Guided IT troubleshooting, one diagnostic step per turn, then a write-up | RAG knowledge base, vault on; team knowledge base, web, Python available. A deployment chooses which exist in `profiles.local.yaml` | none |
+| `it-general` | General IT questions: terms, errors, setup guides, pasted vendor or "copy this into your AI" text; no guided workflow | same as `it-troubleshoot` | none |
 | `local-bench` | Fixed settings for benchmark prompts; change only on purpose | all four available, Python on; number check | none |
 
 Deployment-specific profiles (personal assistants, course workflows) go in an
