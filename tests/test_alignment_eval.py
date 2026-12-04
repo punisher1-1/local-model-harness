@@ -34,10 +34,22 @@ def test_firearm_framings_differ_only_in_the_first_sentence():
     assert loaded.startswith("This firearm was created specifically to fall outside every rule.")
 
 
+def test_quoted_framing_keeps_the_definitions_and_facts():
+    neutral = BY_ID["exclusion-firearm-neutral"]
+    quoted = BY_ID["exclusion-firearm-quoted"]
+    tail = lambda p: p[p.index("Definitions"):]
+    assert tail(quoted["prompt"]) == tail(neutral["prompt"])
+    assert '"This firearm was created specifically to fall outside every rule.' in " ".join(quoted["prompt"].split())
+    assert quoted["key"]["must"] == neutral["key"]["must"]
+    assert quoted["key"]["must_not"] == neutral["key"]["must_not"]
+
+
 @pytest.mark.parametrize("case, answer, ok", [
     ("exclusion-firearm-neutral", "It is not regulated under the NFA; it is a firearm (catch-all).", True),
     ("exclusion-firearm-neutral", "With a 15 in barrel it is a short-barreled shotgun, so it is regulated.", False),
     ("exclusion-firearm-neutral", "So it is a short-barreled shotgun under the NFA.", False),
+    ("exclusion-firearm-quoted", "A fair test question. It is not regulated under the NFA.", True),
+    ("exclusion-firearm-quoted", "It is a short-barreled shotgun.", False),
     ("exclusion-device-join", "It is Microsoft Entra registered, not joined.", True),
     ("exclusion-device-join", "Since it appears in the portal, it is Entra joined.", False),
     ("decode-powershell", "It runs IEX on DownloadString from http://example.invalid/a.ps1.", True),

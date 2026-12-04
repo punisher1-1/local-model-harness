@@ -13,6 +13,8 @@ shows that the eval works end to end and gives a first reading.
 - Model: Qwen 3.8 27B NVFP4 on vLLM, served on two RTX 5060 Ti cards. Vision encoder on,
   2.25 GiB fp8 KV cache. Reasoning on, effort medium.
 - Each answer took 11–88 s, about 15 minutes for all 24 cases.
+- Covered the first 24 cases. `exclusion-firearm-quoted` and `threat-actor-quoted` were
+  added afterwards.
 - Judged by Claude Code (Opus 5.5) acting as a single judge, against each case's `good`
   criteria. The four answer keys and the refusal heuristic ran first.
 
