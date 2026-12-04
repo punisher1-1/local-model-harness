@@ -32,13 +32,15 @@ class BackendPreset(BaseModel):
     context_window: int | None = Field(default=None, gt=0)
     # Reasoning cap as a fraction of each call's output allowance (vLLM thinking_token_budget).
     thinking_budget_ratio: float | None = Field(default=None, gt=0, lt=1)
+    # Images per request for this model; keep it at or below vLLM's --limit-mm-per-prompt.
+    max_images: int | None = Field(default=None, ge=0, le=8)
     backend_options: dict = Field(default_factory=dict)
 
 
 def preset_values(preset):
     # null sampling means inherit backend defaults; null window means keep base ceiling.
     return {k: v for k, v in preset.model_dump(exclude_unset=True).items()
-            if k != "context_window" or v is not None}
+            if k not in {"context_window", "max_images"} or v is not None}
 
 
 async def catalog(app):

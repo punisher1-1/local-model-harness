@@ -56,6 +56,7 @@ from telemetry import backend_metrics, record_usage, attach_accounting
 from research import ResearchPolicy, NoteStore, research_response, strip_footer, run_line
 from identity import IdentityProvider
 from sessions import COOKIE as SESSION_COOKIE, SessionStore, install_sessions
+from images import limit_images, split_parts, wire
 from compaction import CompactionPolicy, compact_context, context_headers, count_tokens, CONTEXT_RULES, context_notice, EXACT_MODES
 from memory import allowed_scopes, MemoryConfig, MemoryStore, install_routes, permissions as memory_permissions, RecallPolicy, apply_recall, recall_headers, RECALL_RULES
 
@@ -133,6 +134,9 @@ class Profile(BaseModel):
     chat_memory: bool = False
     # Condense attached logs (repeats, boilerplate, routine lines) before sending; see log_condense.py.
     log_condense: bool = False
+    # Images the model may see in one request (newest kept). 0 turns images off; usually set
+    # in the backend preset of a vision model, since it must not exceed the server's limit.
+    max_images: int = Field(default=0, ge=0, le=8)
     memory_recall: RecallPolicy = Field(default_factory=RecallPolicy)
     # Small decision model that can skip memory recall or drop tools a turn does not need.
     decision_gate: DecisionPolicy = Field(default_factory=DecisionPolicy)
@@ -177,6 +181,8 @@ class Profile(BaseModel):
             raise ValueError("mcp_default may only name servers listed in mcp_servers")
         if self.mcp_servers and (not self.client_tools or self.research):
             raise ValueError("MCP servers require a client-tools profile without demo research")
+        if self.max_images and self.token_count_mode != "vllm":
+            raise ValueError("max_images requires token_count_mode vllm, which counts image tokens")
         if self.verify_numbers != "off" and "code" not in self.mcp_servers:
             raise ValueError("verify_numbers requires the code MCP server")
         exact = self.token_count_mode in EXACT_MODES
@@ -219,20 +225,28 @@ class Message(BaseModel):
     # Client compatibility only: accept these typed fields, then discard them.
     reasoning_content: str | None = Field(default=None, exclude=True)
     reasoning: str | None = Field(default=None, exclude=True)
+    # Filled only from image_url content parts (images.py); clients cannot set it directly.
+    images: list[str] | None = None
 
-
-    @field_validator("content", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def text_parts(cls, value):
-        # Some clients represent extracted Markdown as multiple text blocks.
-        # Never coerce file/image/audio blocks to text or silently drop them.
-        if isinstance(value, list):
-            if not 1 <= len(value) <= 512 or any(
-                not isinstance(p, dict) or set(p) != {"type", "text"}
-                or p["type"] != "text" or not isinstance(p["text"], str) for p in value):
-                raise ValueError("Only plain text content parts are supported; extract file text in the client")
-            return "".join(p["text"] for p in value)
+    def content_parts(cls, value):
+        # Some clients represent extracted Markdown as multiple text blocks; text parts are
+        # joined and image parts kept apart. File and audio blocks are refused, never dropped.
+        if not isinstance(value, dict):
+            return value
+        if "images" in value:
+            raise ValueError("Send images as image_url content parts")
+        if isinstance(value.get("content"), list):
+            text, images = split_parts(value["content"])
+            value = {**value, "content": text, **({"images": images} if images else {})}
         return value
+
+    @model_validator(mode="after")
+    def images_from_user(self):
+        if self.images and self.role != "user":
+            raise ValueError("Only user messages may carry images")
+        return self
 
 
 class Chat(BaseModel):
@@ -490,14 +504,30 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
     @app.get("/v1/profiles", dependencies=[Depends(auth)])
     async def profile_catalog(request: Request):
         principal = request.state.principal
+        visible = {n: p for n, p in app.state.settings.profiles.items() if principal.can_profile(n)}
+        # Whether a profile takes images depends on the loaded model's preset, so ask the
+        # model server once, and only when some profile could take images at all.
+        models = None
+        if any(p.max_images or any(x.max_images for x in p.backend_presets.values()) for p in visible.values()):
+            try:
+                models = await catalog(app)
+            except HTTPException:
+                models = {}
+
+        async def image_limit(profile):
+            if models is None or profile.backend == "test":
+                return profile.max_images
+            try:
+                return (await resolve_profile(app, profile, models)).max_images
+            except HTTPException:
+                return 0
         rows = []
-        for name, profile in app.state.settings.profiles.items():
-            if not principal.can_profile(name):
-                continue
+        for name, profile in visible.items():
             servers = mcp_catalog(name, profile, principal)
             rows.append({"id": name, "skills": profile.skills, "default_skill": profile.default_skill,
                          "skill_info": [app.state.skill_info[s] for s in profile.skills],
                          "mcp_servers": servers, "log_condense": profile.log_condense,
+                         "max_images": await image_limit(profile),
                          # Compatibility with clients that read the original vault-only field.
                          **({"server_tools": next((s["tools"] for s in servers if s["id"] == "vault"), [])} if "vault" in profile.mcp_servers else {})})
         return {"data": rows}
@@ -583,6 +613,8 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
         else:
             profile = await resolve_profile(app, profile)
             GEN.set(None)
+        # Applied after resolving, since a model's preset decides how many images it takes.
+        history = limit_images(history, profile.max_images)
         gen_client, gen_url = gen(app).client, gen(app).url
         messages = [{"role": "system", "content": system_prompt + today_line(app.state.zone)}, *history]
         payload = {"model": profile.backend_model, "messages": messages, "stream": body.stream,
@@ -656,7 +688,7 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
                         raise HTTPException(400, "Context budget exceeded; shorten the conversation or use a larger configured profile")
                     dropped += next_user - 1
                     del messages[1:next_user]
-                response = await gen_client.send(gen_client.build_request("POST", gen_url + "/chat/completions", json=payload, timeout=deadline), stream=True)
+                response = await gen_client.send(gen_client.build_request("POST", gen_url + "/chat/completions", json={**payload, "messages": wire(payload["messages"])}, timeout=deadline), stream=True)
                 response.raise_for_status()
                 # Lines added after the answer: the compaction notice, then the run line.
                 footer = (context_notice(compact_state) if compact_state["status"] == "compacted" else "") + (

@@ -208,13 +208,13 @@ function App() {
   // Save the user turn first, stream the answer, then save the final state.
   // Stopped or failed answers are kept for display but never replayed.
   // oneShot is a workflow for this turn only (a quick skill button); the chat keeps its own.
-  async function send(text, attachments = [], oneShot) {
+  async function send(text, attachments = [], oneShot, images = []) {
     if (busy || !profile) return;
     const turnSkill = oneShot ?? skill;
     if (session?.unsaved) { setError('Save the previous turn before continuing, or reopen the conversation to load the saved version.'); return; }
-    const sid = session?.id || newId(), mid = newId(), user = {id: newId(), role: 'user', content: text, skill: turnSkill, ...(attachments.length ? {attachments} : {})};
+    const sid = session?.id || newId(), mid = newId(), user = {id: newId(), role: 'user', content: text, skill: turnSkill, ...(attachments.length ? {attachments} : {}), ...(images.length ? {images} : {})};
     const old = session?.messages || [];
-    const history = replayHistory(old, text, turnSkill, attachments);
+    const history = replayHistory(old, text, turnSkill, attachments, images, profile.max_images || 0);
     let answer = {id: mid, role: 'assistant', content: '', reasoning: '', status: 'running'};
     let record = {...(session || {id: sid, title: text.slice(0, 48), profile: profile.id, revision: 0, project_id: projectId}), messages: [...old, user], skill, mcp_servers: mcp, unsaved: true};
     setSessions(list => session ? list.map(s => s.id === sid ? record : s) : [record, ...list]);

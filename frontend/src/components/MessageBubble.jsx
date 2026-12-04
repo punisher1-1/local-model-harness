@@ -83,6 +83,13 @@ function MessageBubble({message: m, skillLabel, busy, onResend}) {
         {m.skill && <div className="message-skill">{skillLabel || m.skill}</div>}
         {m.reasoning && <details><summary>Reasoning</summary><pre>{m.reasoning}</pre></details>}
         {isUser ? <>
+          {m.images?.length > 0 && (
+            <ul className="message-images" aria-label="Attached images">
+              {m.images.map((url, i) => (
+                <li key={i}><img src={url} alt={`Attached image ${i + 1}`} onClick={e => e.currentTarget.classList.toggle('expanded')}/></li>
+              ))}
+            </ul>
+          )}
           {m.attachments?.length > 0 && (
             <ul className="message-attachments">
               {m.attachments.map((a, i) => (

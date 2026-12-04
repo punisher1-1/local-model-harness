@@ -24,7 +24,7 @@ function ChatArea({session, profile, catalog, selected, onSelectProfile, project
   // Resend repeats a question with the workflow it was first sent with, if that still exists.
   // The callback keeps one identity so finished messages are not re-rendered while an answer streams.
   const resendNow = useRef(null);
-  resendNow.current = q => onSend(q.content, q.attachments || [], availableWorkflow(q.skill || '', profile, userSkills));
+  resendNow.current = q => onSend(q.content, q.attachments || [], availableWorkflow(q.skill || '', profile, userSkills), q.images || []);
   const resend = useCallback(q => resendNow.current(q), []);
   useEffect(() => { end.current?.scrollIntoView({block: 'nearest'}); }, [session?.messages]);
 
@@ -105,7 +105,7 @@ function ChatArea({session, profile, catalog, selected, onSelectProfile, project
           </div>
         )}
         {error && <div className="chat-error" role="alert">{error}</div>}
-        <ChatInput onSendMessage={onSend} onStop={onStop} isStreaming={busy} profile={profile?.id} docs={docs} condense={!!profile?.log_condense} quickSkills={quick}/>
+        <ChatInput onSendMessage={onSend} onStop={onStop} isStreaming={busy} profile={profile?.id} maxImages={profile?.max_images || 0} docs={docs} condense={!!profile?.log_condense} quickSkills={quick}/>
       </div>
     </main>
   );

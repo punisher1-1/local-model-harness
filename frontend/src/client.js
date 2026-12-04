@@ -139,12 +139,54 @@ export function quickSkills(profile, userSkills=[], active='') {
 
 // Only user turns and complete answers are replayed; stopped or failed output
 // never becomes model context. A selected workflow applies to this turn only.
-export function replayHistory(messages, text, skill='', attachments=[]) {
-  const history = messages.filter(m=>m.role==='user' || m.status==='complete').map(m=>({role:m.role,content:withDocuments(m.content,m.attachments)}));
+// maxImages: the profile's per-request image limit; older pictures are left out (with the
+// harness's note in their place) so a long chat doesn't upload every image on every turn.
+export function replayHistory(messages, text, skill='', attachments=[], images=[], maxImages=Infinity) {
+  const history = messages.filter(m=>m.role==='user' || m.status==='complete').map(m=>({role:m.role,text:withDocuments(m.content,m.attachments),images:m.images || []}));
   const turn = withDocuments(text, attachments);
   // A /skill command must stay at the very start of the message to be honored.
-  history.push({role:'user',content:skill && !userSkillId(skill)?`/skill ${skill}\n${turn}`:turn});
-  return history;
+  history.push({role:'user',text:skill && !userSkillId(skill)?`/skill ${skill}\n${turn}`:turn,images});
+  let keep = maxImages;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i], kept = keep > 0 ? m.images.slice(Math.max(0, m.images.length - keep)) : [];
+    keep -= kept.length;
+    m.text = DROPPED_IMAGE_NOTE.repeat(m.images.length - kept.length) + m.text;
+    m.images = kept;
+  }
+  return history.map(m=>({role:m.role,content:withImages(m.text,m.images)}));
+}
+
+// Same wording as the harness's note (images.py DROPPED_NOTE).
+export const DROPPED_IMAGE_NOTE = '[An earlier image was attached here; it is no longer sent to the model.]\n';
+
+// A message with pictures goes as OpenAI content parts: the images, then the text. The
+// harness keeps only the newest few a request may carry and notes where older ones were.
+export function withImages(text, images) {
+  if (!images?.length) return text;
+  return [...images.map(url=>({type:'image_url',image_url:{url}})), ...(text ? [{type:'text',text}] : [])];
+}
+
+// Scale (width, height) down to fit maxPixels and maxEdge, keeping the aspect ratio.
+// The model server resizes too; shrinking here keeps uploads and saved chats small.
+export function fitImage(width, height, maxPixels=2_000_000, maxEdge=2048) {
+  const scale = Math.min(1, Math.sqrt(maxPixels / (width * height)), maxEdge / Math.max(width, height));
+  return {width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale))};
+}
+
+// A picked or pasted picture as a data URL the harness accepts: decoded, shrunk to fit,
+// and re-encoded as WebP (JPEG where the browser can't write WebP). Browser only.
+export async function shrinkImage(file, maxBytes=5*1024*1024) {
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { throw new Error("Can't read this image"); }
+  const {width, height} = fitImage(bitmap.width, bitmap.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+  bitmap.close?.();
+  let url = canvas.toDataURL('image/webp', 0.9);
+  if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/jpeg', 0.9);
+  if (url.length * 3 / 4 > maxBytes) throw new Error('Image is too large even after shrinking');
+  return {url, width, height};
 }
 
 // An attached document as the model sees it: named, marked as data, and unable to close
@@ -274,7 +316,8 @@ export function appendedConversation(full, saved) {
 export function storedConversation(session) {
   return {profile:session.profile,title:session.title,revision:session.revision || 0,skill:session.skill || '',mcp_servers:session.mcp_servers ?? null,project_id:session.project_id || null,
     messages:session.messages.filter(m=>m.status!=='running').map(m=>({id:m.id,role:m.role,content:m.content,skill:m.skill || '',status:m.status || 'complete',error:m.error?.slice(0,1000) || null,finish:m.finish || null,runs:m.runs?.length?m.runs:null,
-      attachments:m.attachments?.length?m.attachments.map(({name,text,chars,tokens,digest})=>({name,text,chars,tokens:tokens ?? null,digest:!!digest})):null}))};
+      attachments:m.attachments?.length?m.attachments.map(({name,text,chars,tokens,digest})=>({name,text,chars,tokens:tokens ?? null,digest:!!digest})):null,
+      images:m.images?.length?m.images:null}))};
 }
 
 // "harness_family" -> "Family": a Pocket ID group name without the harness prefix.

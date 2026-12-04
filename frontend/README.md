@@ -34,7 +34,7 @@ Signing in exchanges the key once for a browser session (`POST /v1/session`). Th
 
 Sessions end after `HARNESS_SESSION_IDLE_MINUTES` without activity (default 720, so 12 hours). They also end at `HARNESS_SESSION_MAX_HOURS` after sign-in (default 168, so 7 days), however active they are. A JWT session never outlives its token. Disconnect ends the session on the server. Sessions are held in process memory, at most 256: restarting or redeploying the harness signs everyone out, and a rotated API key cannot outlive the old process. Any request that returns 401 sends the page back to sign-in with an expiry notice. Bearer credentials still work unchanged for other clients and always take precedence over the cookie. A shared service key still grants its existing shared permissions; selecting a profile does not create user isolation.
 
-The client defines no client tools and has no attachments yet. Vault, Python, web search and knowledge base tools run on the harness under profile policy. Reasoning is displayed but not replayed as conversation content. Failed or stopped assistant output is excluded from follow-up history. No UI system prompt, automatic title request, or second compaction layer is injected.
+The client defines no client tools. Documents can be attached as converted text, and images where the profile's model takes them ([images.md](../docs/reference/images.md)). Vault, Python, web search and knowledge base tools run on the harness under profile policy. Reasoning is displayed but not replayed as conversation content. Failed or stopped assistant output is excluded from follow-up history. No UI system prompt, automatic title request, or second compaction layer is injected.
 
 ## Development
 

@@ -70,6 +70,9 @@ untracked `profiles.local.yaml`, mounted over `profiles.yaml` by
   memories at `/memory` or in `/chat/` ([memory.md](docs/reference/memory.md), [ADR-002](docs/adr/ADR-002-persistent-memory.md)).
 - **Document attachments** – Markdown and text natively; PDF, Word, PowerPoint, Excel
   and HTML through Docling Serve.
+- **Images** – off unless a profile's model preset sets `max_images`; screenshots and
+  photos can then be pasted or attached in `/chat/`, or sent by any client as inline
+  `image_url` parts. Remote image URLs are refused ([images.md](docs/reference/images.md)).
 - **Context compaction** – near the limit, older turns are summarized for that request
   only and a notice is shown ([compaction.md](docs/reference/compaction.md)).
 - **Identity** – shared service key by default; JWT mode; or OIDC mode with passkey

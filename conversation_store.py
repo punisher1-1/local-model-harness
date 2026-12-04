@@ -10,7 +10,9 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+
+from images import MAX_IMAGES_PER_MESSAGE, check_data_url
 
 # Room for a few attached documents (each up to 1,000,000 characters of text).
 MAX_BYTES = 16_000_000
@@ -51,6 +53,8 @@ class Message(BaseModel):
     finish: str | None = Field(default=None, max_length=64)
     runs: list[Run] | None = Field(default=None, max_length=16)
     attachments: list[Attachment] | None = Field(default=None, max_length=5)
+    # Pictures on a user message, as the data URLs that were sent (the chat UI shrinks them first).
+    images: list[Annotated[str, AfterValidator(check_data_url)]] | None = Field(default=None, max_length=MAX_IMAGES_PER_MESSAGE)
 
 
 class Conversation(BaseModel):

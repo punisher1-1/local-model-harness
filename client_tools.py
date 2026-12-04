@@ -89,6 +89,8 @@ def prepare_history(body, profile, principal):
         if pending and message.role != "tool":
             raise HTTPException(400, "Every assistant tool call requires its matching result before continuation")
         item = {"role": message.role, "content": message.content}
+        if message.images:
+            item["images"] = message.images
         if message.role == "tool":
             if not message.tool_call_id or message.tool_call_id not in pending or message.content is None:
                 raise HTTPException(400, "Unexpected or duplicate tool result")

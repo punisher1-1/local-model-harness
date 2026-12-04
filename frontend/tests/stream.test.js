@@ -198,3 +198,26 @@ test('a turn saves only the messages the harness does not have yet',async()=>{
  assert.ok(!('profile' in tail) && !('title' in tail));
  assert.deepEqual(appendedConversation(full,3).messages,[]);
 });
+
+test('images replay as content parts, and only the newest ones a request can use',async()=>{
+ const {replayHistory,withImages,DROPPED_IMAGE_NOTE}=await import('../src/client.js');
+ const A='data:image/webp;base64,AAAA',B='data:image/webp;base64,BBBB',C='data:image/webp;base64,CCCC';
+ assert.equal(withImages('Hi',[]),'Hi');
+ assert.deepEqual(withImages('',[A]),[{type:'image_url',image_url:{url:A}}]);
+ const old=[{role:'user',content:'One',images:[A,B]},{role:'assistant',content:'Seen',status:'complete'}];
+ const h=replayHistory(old,'Two','',[],[C],2);
+ assert.deepEqual(h[0].content,[{type:'image_url',image_url:{url:B}},{type:'text',text:DROPPED_IMAGE_NOTE+'One'}]);
+ assert.deepEqual(h[2].content,[{type:'image_url',image_url:{url:C}},{type:'text',text:'Two'}]);
+ // A profile that takes no images sends notes only; no limit given keeps every picture.
+ assert.equal(replayHistory(old,'Two','',[],[],0)[0].content,DROPPED_IMAGE_NOTE.repeat(2)+'One');
+ assert.equal(replayHistory(old,'Two').at(0).content.length,3);
+});
+
+test('images are shrunk to fit the pixel and edge limits and saved with their message',async()=>{
+ const {fitImage,storedConversation}=await import('../src/client.js');
+ assert.deepEqual(fitImage(800,600),{width:800,height:600});
+ const big=fitImage(4000,3000);assert.ok(big.width*big.height<=2_000_000 && Math.abs(big.width/big.height-4/3)<0.01);
+ assert.deepEqual(fitImage(10000,100),{width:2048,height:20});
+ const saved=storedConversation({profile:'p',title:'t',messages:[{id:'1',role:'user',content:'Look',images:['data:image/webp;base64,AAAA']},{id:'2',role:'user',content:'No pic'}]});
+ assert.deepEqual(saved.messages[0].images,['data:image/webp;base64,AAAA']);assert.equal(saved.messages[1].images,null);
+});

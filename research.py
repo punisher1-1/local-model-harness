@@ -14,6 +14,7 @@ import httpx
 from telemetry import record_usage, attach_accounting
 from compaction import compact_context, count_tokens, NOTICE
 from backend import gen, thinking_budget
+from images import wire
 from code_mcp import MAX_CODE_CHARS
 from number_check import (unverified_numbers, split_inputs, unrun_blocks, code_annotation, inputs_annotation,
                           annotation as number_annotation)
@@ -406,9 +407,9 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                 if progress:
                     if round_index:
                         progress("round", "")
-                    result = await streamed_round(gen(app).client, gen(app).url + "/chat/completions", request_payload, deadline, progress)
+                    result = await streamed_round(gen(app).client, gen(app).url + "/chat/completions", {**request_payload, "messages": wire(request_payload["messages"])}, deadline, progress)
                 else:
-                    result = await bounded_json(gen(app).client, gen(app).url + "/chat/completions", request_payload, deadline)
+                    result = await bounded_json(gen(app).client, gen(app).url + "/chat/completions", {**request_payload, "messages": wire(request_payload["messages"])}, deadline)
                 stage = "validate_completion"
                 choices = result.get("choices")
                 if not isinstance(choices, list) or len(choices) != 1:

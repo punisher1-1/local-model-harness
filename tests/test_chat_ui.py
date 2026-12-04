@@ -9,7 +9,7 @@ def test_profile_catalog_requires_auth_and_filters_permissions(tmp_path, monkeyp
     client,_=setup(tmp_path)
     with client:
         assert client.get('/v1/profiles').status_code==401
-        assert client.get('/v1/profiles',headers=HEADERS).json()=={'data':[{'id':'local','skills':[],'default_skill':None,'skill_info':[],'mcp_servers':[],'log_condense':False}]}
+        assert client.get('/v1/profiles',headers=HEADERS).json()=={'data':[{'id':'local','skills':[],'default_skill':None,'skill_info':[],'mcp_servers':[],'log_condense':False,'max_images':0}]}
         identity=client.app.state.identity
         principal=identity.authenticate(HEADERS['Authorization'])
         monkeypatch.setattr(identity,'authenticate',lambda _:replace(principal,profiles=frozenset()))

@@ -50,6 +50,9 @@ profiles:
         top_p: 0.8
         presence_penalty: 1.5
         context_window: 16384
+        # Images: uncomment only when vLLM serves this model with its vision encoder
+        # (no --language-model-only); see docs/reference/images.md.
+        # max_images: 2
         backend_options:
           top_k: 20
           min_p: 0.0
