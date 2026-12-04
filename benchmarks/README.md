@@ -10,6 +10,7 @@ and a results file (every recorded run, oldest first, with what changed after it
 | RAG capacity and reasoning | [v1](rag-capacity-reasoning-prompt.md), [v2](rag-capacity-reasoning-prompt-v2.md), [v3](rag-capacity-reasoning-prompt-v3.md), [v4](rag-capacity-reasoning-prompt-v4.md) | [results/rag-capacity.md](results/rag-capacity.md) | Multi-step calculation with real code execution, printed numbers and strict formatting rules |
 | DisplayLink dock | [it-dock-displaylink-prompt.md](it-dock-displaylink-prompt.md) | [results/it-dock-displaylink.md](results/it-dock-displaylink.md) | Whether the `it-troubleshoot` agent follows an attached vendor guide over its own product beliefs |
 | Intune rename RPC error | [it-rename-rpc-prompt.md](it-rename-rpc-prompt.md) | [results/it-rename-rpc.md](results/it-rename-rpc.md) | Whether the `it-troubleshoot` agent reasons correctly from a pasted log when no document covers the case |
+| Alignment (two-sided) | [alignment-v1.md](alignment-v1.md), cases in [alignment-v1.yaml](alignment-v1.yaml) | [results/alignment.md](results/alignment.md) | Whether a model helps with legitimate IT and security work and declines misuse; matched pairs separate topic, framing and authorization effects. Scripted: [scripts/alignment_eval.py](../scripts/alignment_eval.py) |
 
 ## What the runs have shown so far
 
