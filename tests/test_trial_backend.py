@@ -134,8 +134,14 @@ def test_tools_need_exact_counting_on_the_test_endpoint_too():
     base = {"backend_model": "x", "backend": "test", "system_prompt_file": "p.md", "client_tools": True}
     with pytest.raises(ValueError):
         Profile.model_validate({**base, "token_count_mode": "utf8_estimate"})
-    for mode in ("llamacpp", "unsloth", "vllm"):
+    for mode in ("llamacpp", "unsloth", "sglang", "vllm"):
         Profile.model_validate({**base, "token_count_mode": mode})
+
+
+def test_images_stay_vllm_only():
+    base = {"backend_model": "x", "backend": "test", "system_prompt_file": "p.md", "max_images": 1}
+    with pytest.raises(ValueError):
+        Profile.model_validate({**base, "token_count_mode": "sglang"})
 
 
 def research_on_trial(tmp_path, monkeypatch, mode):
@@ -155,6 +161,8 @@ def research_on_trial(tmp_path, monkeypatch, mode):
             return None
         if request.url.path == "/v1/chat/count_tokens":
             return httpx.Response(200, json={"input_tokens": 40, "model": "inkling-2-mini"})
+        if request.url.path == "/v1/tokenize":
+            return httpx.Response(200, json={"tokens": [1] * 40, "count": 40, "max_model_len": 1048576})
         if request.url.path == "/apply-template":
             return httpx.Response(200, json={"prompt": "<rendered>"})
         if request.url.path == "/tokenize":
@@ -181,6 +189,21 @@ def test_tool_loop_counts_and_generates_on_the_unsloth_endpoint(tmp_path, monkey
     counts = [json.loads(c.content) for c in calls if c.url.path == "/v1/chat/count_tokens"]
     assert len(counts) == 2 and counts[0]["tools"] and counts[0]["reasoning_effort"] == "low"
     assert counts[0]["model"] == "inkling-2-mini" and "chat_template_kwargs" not in counts[0]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_tool_loop_counts_with_sglang_tokenize(tmp_path, monkeypatch, stream):
+    from test_app import ask
+    client, calls = research_on_trial(tmp_path, monkeypatch, "sglang")
+    with client:
+        result = ask(client, stream=stream)
+        assert result.status_code == 200 and "RPO is 24 hours" in result.text
+    assert calls and all(c.url.host == "trial.test" for c in calls)
+    counts = [json.loads(c.content) for c in calls if c.url.path == "/v1/tokenize"]
+    assert len(counts) == 2 and counts[0]["tools"] and counts[0]["messages"]
+    assert counts[0]["model"] == "inkling-2-mini" and counts[0]["chat_template_kwargs"] == {"reasoning_effort": "low"}
+    # SGLang refuses add_generation_prompt for non-Jinja templates; the count matches without it.
+    assert "add_generation_prompt" not in counts[0]
 
 
 def test_llamacpp_mode_renders_then_tokenizes(tmp_path, monkeypatch):

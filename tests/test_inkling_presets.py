@@ -32,7 +32,9 @@ def test_inkling_gets_only_settings_it_understands(name):
     assert ink.backend_model == "inkling-2-mini"
     assert ink.temperature == 1.0 and ink.top_p is None and ink.presence_penalty is None
     assert set(ink.backend_options) <= {"chat_template_kwargs", "thinking_token_budget"}
-    assert ink.backend_options["chat_template_kwargs"] == {"reasoning_effort": qwen.backend_options["chat_template_kwargs"]["reasoning_effort"]}
+    # Inkling runs at its template default, high, in every profile (the owner's choice,
+    # 2026-12-05). Effort only sets how long it thinks; the loop count is fixed at three.
+    assert ink.backend_options["chat_template_kwargs"] == {"reasoning_effort": "high"}
     assert ink.backend_options["chat_template_kwargs"]["reasoning_effort"] in INKLING_EFFORTS
     # Same thinking cap and context window as the profile's Qwen preset.
     assert ink.backend_options.get("thinking_token_budget") == qwen.backend_options.get("thinking_token_budget")

@@ -63,7 +63,7 @@ async def bounded_json(client, url, payload, timeout):
         return value
 
 
-EXACT_MODES = frozenset({"vllm", "llamacpp", "unsloth"})
+EXACT_MODES = frozenset({"vllm", "llamacpp", "unsloth", "sglang"})
 
 
 async def count_tokens(app, profile, payload, messages, timeout, tools=None):
@@ -71,7 +71,8 @@ async def count_tokens(app, profile, payload, messages, timeout, tools=None):
 
     vllm: vLLM's /tokenize with the chat template. llamacpp: a llama.cpp server's
     /apply-template, then /tokenize of the rendered prompt. unsloth: Unsloth Studio's
-    /v1/chat/count_tokens. utf8_estimate: a byte estimate, with no server call.
+    /v1/chat/count_tokens. sglang: SGLang's /v1/tokenize with messages, which renders the
+    chat template itself. utf8_estimate: a byte estimate, with no server call.
     """
     mode = profile.token_count_mode
     if mode not in EXACT_MODES:
@@ -89,6 +90,15 @@ async def count_tokens(app, profile, payload, messages, timeout, tools=None):
             body["tools"] = tools
         result = await bounded_json(backend.client, backend.url + "/chat/count_tokens", body, timeout)
         count = result.get("input_tokens", result.get("count"))
+    elif mode == "sglang":
+        # No add_generation_prompt: SGLang refuses it for models without a Jinja template
+        # (Inkling 2 Mini), and without it the count matches the prompt the chat call sends.
+        body = {"model": payload["model"], "messages": messages}
+        if kwargs:
+            body["chat_template_kwargs"] = kwargs
+        if tools:
+            body["tools"] = tools
+        count = (await bounded_json(backend.client, backend.url + "/tokenize", body, timeout)).get("count")
     else:
         body = {"messages": messages}
         if mode == "vllm":

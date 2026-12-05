@@ -143,17 +143,20 @@ summary may reject compaction until an appropriate model preset is configured.
 
 Every bundled profile with a `qwen3.8-27b` preset also has an `inkling-2-mini` preset,
 ready for a swap. They apply only when vLLM serves that exact ID, so they change nothing
-while Qwen runs. Each one keeps the profile's Qwen reasoning effort name, thinking cap
-and context window, and drops Qwen's sampling extras:
+while Qwen runs. Each one keeps the profile's Qwen thinking cap and context window, sets
+reasoning effort to `high`, and drops Qwen's sampling extras:
 
 - `temperature: 1.0`, the only sampling value in the model's `generation_config.json`.
   `top_p` and `presence_penalty` are null, and no `top_k`, `min_p` or
   `repetition_penalty` is sent. Tune these after real use; the model card gives no others.
-- `chat_template_kwargs: {reasoning_effort: <low|medium>}`. Inkling's template accepts
-  `none`, `minimal`, `low`, `medium` (0.7), `high` (0.9), `xhigh`, `max` or a number from
-  0 to 0.99, and defaults to `high` when nothing is sent, so an unknown model ID would
-  think at high effort on every message. It has no `enable_thinking`; even `minimal`
-  still reasons a little.
+- `chat_template_kwargs: {reasoning_effort: high}` in every profile, the template's
+  default. Inkling's template accepts `none`, `minimal` (0.1), `low` (0.2), `medium`
+  (0.7), `high` (0.9), `xhigh` and `max` (both 0.99) or a number from 0 to 0.99. The value
+  becomes a system line ("Thinking effort level: 0.9") that tells the model how long to
+  think. It does not change the looped layers: the middle 12 layers always run three
+  times (`num_passes: 3`, `is_varloop: false` in `config.json`), so the time per token is
+  the same at every effort and higher effort costs only extra reasoning tokens. It has no
+  `enable_thinking`; even `minimal` still reasons a little.
 - The thinking cap is kept because the card warns that the model can get stuck in long
   reasoning loops and recommends limiting output.
 
@@ -209,7 +212,7 @@ Unsloth or another llama.cpp build, LM Studio, or a hosted API. `GEN_URL` is unc
    it-troubleshoot-inkling:
      <<: *it_troubleshoot
      backend: test
-     token_count_mode: unsloth   # or llamacpp for a plain llama.cpp server
+     token_count_mode: unsloth   # or llamacpp (llama.cpp server), sglang (SGLang server)
      backend_presets: {}         # the Qwen presets don't apply; add one keyed by the saved model ID
    ```
 
@@ -229,6 +232,7 @@ the mode the test server supports:
 | `unsloth` | Unsloth Studio (`unsloth studio`) | `POST /v1/chat/count_tokens` with messages and tools |
 | `llamacpp` | A llama.cpp `llama-server` started with `--jinja` | `POST /apply-template`, then `POST /tokenize` of the rendered prompt |
 | `vllm` | Another vLLM server (for example a nightly build) | `POST /tokenize` |
+| `sglang` | An SGLang server (`sglang serve`) | `POST /v1/tokenize` with messages and tools |
 | `utf8_estimate` | Anything OpenAI-compatible | No call; a byte estimate, so plain chat only |
 
 Unsloth Studio runs its own llama.cpp server on a private localhost port, so its
@@ -236,6 +240,14 @@ Unsloth Studio runs its own llama.cpp server on a private localhost port, so its
 Studio's count matched the prompt tokens of a real Inkling 2 Mini request exactly (136 and
 136, with one tool), and a harness research loop (search, read, cited answer) ran end to
 end through it.
+
+SGLang's `/v1/tokenize` renders the chat template itself. The harness leaves out
+`add_generation_prompt`, which SGLang refuses for models without a Jinja template (such as
+Inkling 2 Mini); without it, the count matches the prompt the chat call sends. On
+2026-12-05, against Inkling 2 Mini on SGLang, the counts matched the chat call's prompt
+tokens exactly with and without tools and across a tool round (26, 111, 85 and 170). SGLang
+accepts `thinking_token_budget` but ignores it, so a preset's thinking cap has no effect
+there. Images stay `vllm`-only until SGLang's count is shown to include image tokens.
 
 Everything a test profile sends goes to the test server, including knowledge base, vault
 and web results. Use tool profiles only with a server you run yourself. Studio accepts the

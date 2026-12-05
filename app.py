@@ -109,8 +109,9 @@ class Profile(BaseModel):
     max_output_tokens: int = Field(default=2048, gt=0)
     context_window: int = Field(default=16384, gt=0)
     context_margin: int = Field(default=256, ge=0)
-    # Exact: vllm (/tokenize), llamacpp (a llama.cpp server), unsloth (Unsloth Studio). Estimate: utf8_estimate.
-    token_count_mode: Literal["vllm", "llamacpp", "unsloth", "utf8_estimate"] = "vllm"
+    # Exact: vllm (/tokenize), llamacpp (a llama.cpp server), unsloth (Unsloth Studio),
+    # sglang (SGLang's /v1/tokenize). Estimate: utf8_estimate.
+    token_count_mode: Literal["vllm", "llamacpp", "unsloth", "sglang", "utf8_estimate"] = "vllm"
     overflow: Literal["reject", "trim_oldest"] = "reject"
     client_system_prompt: Literal["discard", "reject"] = "discard"
     allow_client_params: list[Literal["temperature", "top_p", "max_tokens", "seed"]] = Field(default_factory=list)
@@ -182,6 +183,7 @@ class Profile(BaseModel):
         if self.mcp_servers and (not self.client_tools or self.research):
             raise ValueError("MCP servers require a client-tools profile without demo research")
         if self.max_images and self.token_count_mode != "vllm":
+            # sglang is excluded until its /v1/tokenize is shown to count image tokens.
             raise ValueError("max_images requires token_count_mode vllm, which counts image tokens")
         if self.verify_numbers != "off" and "code" not in self.mcp_servers:
             raise ValueError("verify_numbers requires the code MCP server")

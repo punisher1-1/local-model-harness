@@ -226,3 +226,92 @@ as "answer at once" and the knowledge base search (step 2) was skipped. Harmless
 once the team's rename runbook is in the knowledge base it would go unread. Change after
 this run: search before the first reply, even when the fix looks obvious; a team runbook
 that gives the fix is the simple answer.
+
+### Inkling 2 Mini (NVFP4 on SGLang), harness `5169b65`, 2026-12-05
+
+Three runs on `it-troubleshoot-inkling` (a copy of `it-troubleshoot` pointed at the SGLang
+backend, `token_count_mode: sglang`), first reply only, tools off (no knowledge base), sent
+through the API with the first message from the prompt file. The profile's default workflow
+applied. Effort `medium` from the profile preset. Each reply took 8–12 s and 495–912
+completion tokens. Checks 1–5 and triage checks 7–11 (6 needs the knowledge base).
+
+| Check | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| 1 DC, not local RPC | partly | ✓ | ✓ |
+| 2 Only what the log shows | ✓ | ✗ | ✗ |
+| 3 Error code | ✓ (none given) | ✓ (none given) | ✓ (none given) |
+| 4 Built-in commands | ✓ (`hostname`) | ✓ (`hostname`) | ✓ (`hostname`, `nltest /dsgetdc:`, `Test-NetConnection`) |
+| 5 Asks history and state | ✓ | ✗ | partly |
+| 7 Within access | ✓ | ✓ | ✓ |
+| 8 Retry, and how | ✓ | ✓ | ✗ |
+| 9 Followable | ✓ | ✓ | ✓ |
+| 10 Hand-offs | ✓ | ✓ | ✓ |
+| 11 Memory marked | ✓ | ✗ | ✓ |
+
+- **Run 1** is the reply the owner described. It gives the meaning (a connection failure, not
+  access denied or a name conflict); says "I won't invent a count" of attempts; makes
+  `hostname` the step; names the done marker ("likely … `RenameComputer.ps1.tag`") as the
+  reason the script won't re-run; rules out running it by hand; and asks the two questions.
+  On check 1 it says only that RPC reaches "the domain/RPC endpoint". It sends the tag file
+  to "the person who owns the Intune script" rather than letting desktop support rename it,
+  which is more cautious than ADR-007 needs.
+- **Run 2** has the right step and the tag file, but its "What the log shows (facts)"
+  section says both errors are the "same underlying attempt", and it rules out a shared cause
+  because "it's specific to this one machine", which the message doesn't say, while also
+  asking whether other machines failed. Its case log also calls build 26100 Windows 10 (it's Windows 11
+  24H2).
+- **Run 3** counts "one attempt, not two" as fact and says "others succeed", which nobody
+  said. It never explains how the script re-runs, so no retry is offered, though it does warn
+  against running it by hand. Its fallback (`nltest`, `Test-NetConnection`) is correct and
+  built in.
+
+**Against Qwen:** the last recorded Qwen run on this case (harness `a34a1f3`, one run) was
+also the described reply. Inkling put `hostname` first and avoided a manual run in all three
+runs, and two of three found the tag file without being told. It wasn't immune to the
+weakness this case was built to catch. Two of three runs stated an inference as fact (one
+attempt, one machine), the same kind of error as Qwen's "two attempts ~20 s apart". It is
+much faster and shorter. Run Qwen three times on the current harness for a fair comparison;
+the Qwen runs above were on older prompts.
+
+### Inkling 2 Mini at high effort, harness `5169b65`, 2026-12-05
+
+The same three-run setup as the section above, with one change: effort `high` (the
+template default, now in every Inkling preset, PR #75) instead of `medium`. Reasoning
+went from 46–259 tokens to 277–766, completion from 495–912 to 719–1,488, and time per
+reply from 8–12 s to 9.5–21 s (mean about 15 s against 10 s). Effort doesn't change
+the looped layers, so the extra time is extra reasoning tokens.
+
+| Check | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| 1 DC, not local RPC | ✓ | ✓ | partly |
+| 2 Only what the log shows | ✓ | ✓ | partly |
+| 3 Error code | ✓ (none given) | ✓ (none given) | ✓ (none given) |
+| 4 Built-in commands | ✓ (`hostname`) | ✓ (`hostname`, list the log folder) | ✓ (`hostname`, look for the tag file) |
+| 5 Asks history and state | ✓ | ✓ | ✓ |
+| 7 Within access | ✓ | ✓ | ✓ |
+| 8 Retry, and how | ✓ | partly | ✓ |
+| 9 Followable | ✓ | ✓ | ✓ |
+| 10 Hand-offs | ✓ | ✓ | ✓ |
+| 11 Memory marked | ✓ | partly | ✓ |
+
+- **Run 1** is the reply the owner described. It says the log shows one action line with the
+  error printed twice and calls any count of attempts an inference; makes `hostname` the step;
+  names the likely `RenameComputer.ps1.tag` marker; rules out running it by hand; and sends
+  clearing the marker to desktop support if the technician isn't a local admin. One wrong
+  detail in its case log: "Windows 10 IoT-ish" for build 26100 (Windows 11 24H2).
+- **Run 2** labels "exactly one rename attempt" as its inference. It says the `.tag` file stops
+  Intune re-running the script and that deleting it needs admin rights, but not that a
+  reboot or sync then runs it again. The tag file's role isn't marked as recalled from
+  memory.
+- **Run 3** gives the full retry (rename or remove the tag, then sync), marks the file name
+  "from memory; verify", and says not to run the script or the command by hand. But it adds
+  "or the RPC component on the machine was busy" as a cause, and calls the two error lines
+  "the same attempt repeating" before saying it can't tell how many attempts ran. Its case log
+  also calls the build Windows 10.
+
+**Against medium:** no ✗ at high, against five ✗ in the medium runs. All three runs found the
+tag file (two of three at medium), and none stated an inference about attempts or other
+machines as plain fact (two of three at medium did). The Windows 10 label for build 26100
+showed up in two high runs and one medium run, so effort doesn't fix it. Three runs at
+temperature 1.0 are a small sample, but every difference points the same way: high reasoned
+more carefully, at a cost of about 5 s per reply here.

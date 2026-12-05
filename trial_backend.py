@@ -10,7 +10,8 @@ The operator lists the hosts an admin may choose in HARNESS_TEST_ENDPOINT_HOSTS 
 an admin account alone can't send chats to an arbitrary server. Unset, the feature is off.
 
 Tool profiles need exact token counting from the test server too: token_count_mode
-llamacpp (a llama.cpp server) or unsloth (Unsloth Studio); see compaction.count_tokens.
+llamacpp (a llama.cpp server), unsloth (Unsloth Studio) or sglang (an SGLang server);
+see compaction.count_tokens.
 Everything a test profile sends, tool results included, goes to that server.
 """
 import json

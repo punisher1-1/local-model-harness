@@ -70,7 +70,7 @@ profiles:
         context_window: 16384
         backend_options:
           chat_template_kwargs:
-            reasoning_effort: low
+            reasoning_effort: high
   local-creative:
     chat_memory: true
     compaction:
@@ -121,7 +121,7 @@ profiles:
         context_window: 16384
         backend_options:
           chat_template_kwargs:
-            reasoning_effort: low
+            reasoning_effort: high
   local-research:
     compaction:
       enabled: true
@@ -180,7 +180,7 @@ profiles:
         context_window: 32768
         backend_options:
           chat_template_kwargs:
-            reasoning_effort: low
+            reasoning_effort: high
   local-tools:
     mcp_servers: [vault, code, web, rag]
     # Lists answer numbers that no python_run output printed; see number_check.py.
@@ -253,7 +253,7 @@ profiles:
         backend_options:
           thinking_token_budget: 4096
           chat_template_kwargs:
-            reasoning_effort: medium
+            reasoning_effort: high
     client_tools: true
     request_timeout_seconds: 600
 
@@ -328,7 +328,7 @@ profiles:
         context_window: 131072
         backend_options:
           chat_template_kwargs:
-            reasoning_effort: low
+            reasoning_effort: high
     client_tools: true
     request_timeout_seconds: 600
 
@@ -403,7 +403,7 @@ profiles:
         context_window: 32768
         backend_options:
           chat_template_kwargs:
-            reasoning_effort: low
+            reasoning_effort: high
     client_tools: true
     request_timeout_seconds: 600
 
@@ -480,7 +480,7 @@ profiles:
         backend_options:
           thinking_token_budget: 4096
           chat_template_kwargs:
-            reasoning_effort: medium
+            reasoning_effort: high
     client_tools: true
     request_timeout_seconds: 600
 
@@ -558,7 +558,7 @@ profiles:
         backend_options:
           thinking_token_budget: 4096
           chat_template_kwargs:
-            reasoning_effort: medium
+            reasoning_effort: high
     client_tools: true
     request_timeout_seconds: 600
 
