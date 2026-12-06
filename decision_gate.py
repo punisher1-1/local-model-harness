@@ -9,6 +9,10 @@ scored below the profile's threshold is skipped for this request:
 - skills (optional, Automatic chats only): instead of sending every skill and letting the
   main model choose, the harness sends only the highest-scoring skill, or none.
 
+Two fixed rules keep a gated server without asking the decision model: a server whose
+tool ran in the previous turn (read from the harness activity line on that reply), and
+web when the latest user message has a link.
+
 The gate only narrows what the profile and the chat already allow; it never adds memory
 or a server. Any failure (not configured, timeout, bad response) leaves the request
 exactly as it would have been without the gate. Logs carry scores, never message text.
@@ -54,6 +58,11 @@ SKILL_QUESTIONS = {
 # (picked by the user, the profile default, or the gate), so a workflow never loses its tools.
 SKILL_SERVERS = {"vault-research": ("vault",)}
 SKILL_KEY = re.compile(r"skill:[a-z][a-z0-9-]{0,63}")
+# The activity line the harness appends to an answer (research.py), e.g.
+# "*MCP activity (Python sandbox, Web search): web_search → web_read.*". The client replays it,
+# so it can be forged, but a forged one only keeps a server the chat already selected.
+ACTIVITY_LINE = re.compile(r"^\*(?:Vault MCP activity|MCP activity \([^)\n]*\)): ([^\n]*)\.\*", re.M)
+TOOL_NAME = re.compile(r"[a-z][a-z0-9_]*")
 MAX_STATE_CHARS = 4000
 # The end of the previous reply, where an offer such as "Want me to read the full page?" sits.
 MAX_CONTEXT_CHARS = 1500
@@ -101,6 +110,34 @@ def _gate_text(history):
     return None
 
 
+def last_turn_tools(history):
+    """Tool names that ran in the reply just before the latest user message.
+
+    Read from the reply's harness activity line, so call this before the footer is stripped.
+    """
+    for i in range(len(history) - 1, 0, -1):
+        if history[i]["role"] == "user":
+            previous = history[i - 1]
+            if previous["role"] == "assistant" and isinstance(previous.get("content"), str):
+                lines = ACTIVITY_LINE.findall(previous["content"])
+                if lines:
+                    return frozenset(TOOL_NAME.findall(lines[-1]))
+            break
+    return frozenset()
+
+
+def _kept_servers(history, servers, gated, last_tools):
+    """Gated servers kept by a fixed rule, with the rule: used last turn, or web for a link."""
+    from mcp_registry import server
+    kept = {s: "used_last_turn" for s in servers if s in gated and last_tools & set(server(s).tools)}
+    if "web" in servers and "web" in gated and "web" not in kept:
+        from web_mcp import user_urls
+        latest = next((m for m in reversed(history) if m["role"] == "user"), None)
+        if latest is not None and user_urls([latest]):
+            kept["web"] = "link"
+    return kept
+
+
 def skill_question(policy, skill, info):
     custom = policy.questions.get("skill:" + skill)
     if custom:
@@ -110,24 +147,31 @@ def skill_question(policy, skill, info):
     return f"Is the user asking for this workflow: {info['title']}? {info['description']}"[:500]
 
 
-async def decide(app, profile, history, servers, memory_on, skills=(), pinned_skill=None):
+async def decide(app, profile, history, servers, memory_on, skills=(), pinned_skill=None, last_tools=frozenset()):
     """Return (servers to run, whether to recall memory, skill, state for headers and logs).
 
     skill is None when the gate leaves the skills prompt alone, "" for no skill, or one
     skill id from `skills` (the candidates; empty unless this chat is on Automatic).
     pinned_skill is a skill that applies regardless of the gate (chosen by the user or the
     profile's default); servers it depends on are never put to the gate.
+    last_tools is last_turn_tools(history) read before the footer was stripped.
     """
     policy = profile.decision_gate
     state = {"status": "disabled", "scores": {}, "skipped": []}
     if not policy.enabled:
         return servers, memory_on, None, state
     protected = set(SKILL_SERVERS.get(pinned_skill, ()))
+    kept = _kept_servers(history, servers, set(policy.servers) - protected, last_tools)
+    if kept:
+        state["kept"] = kept
+    protected |= set(kept)
     targets = (["memory"] if policy.memory and memory_on else []) + [s for s in servers if s in policy.servers and s not in protected]
     skill_targets = ["skill:" + s for s in skills] if policy.skills else []
     text = _gate_text(history)
     if not (targets or skill_targets) or not text:
         state["status"] = "not_needed"
+        if kept:
+            log.info(json.dumps({"event": "decision_gate", **state}))
         return servers, memory_on, None, state
     if app.state.decision_url is None:
         state["status"] = "not_configured"
@@ -172,4 +216,6 @@ def decision_headers(state):
         headers["X-Harness-Decision-Skipped"] = ",".join(state["skipped"]) or "none"
     if "skill" in state:
         headers["X-Harness-Decision-Skill"] = state["skill"]
+    if state.get("kept"):
+        headers["X-Harness-Decision-Kept"] = ",".join(f"{s}={why}" for s, why in state["kept"].items())
     return headers

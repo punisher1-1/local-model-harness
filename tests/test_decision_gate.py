@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app import Profile
+from decision_gate import _kept_servers, last_turn_tools
 from test_app import setup, ask, HEADERS
 from test_mcp_selection import vault, recorder, mcp_ask, TOOLS, VAULT_RULE  # noqa: F401 (fixture)
 
@@ -325,3 +326,66 @@ def test_first_message_is_sent_alone(tmp_path, memory_lab, decision_url):
     with client:
         ask(client, messages=[{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}])
     assert seen[0]["state"] == "Hi"
+
+
+USED_VAULT = "Here is what I found.\n\n---\n*Vault MCP activity: vault_search → vault_read.*\n*Run: model m · profile local · harness abc.*"
+
+
+def ask_after(client, reply, value="vault"):
+    return client.post("/v1/chat/completions", headers={**HEADERS, "X-Harness-MCP": value},
+                       json={"model": "local", "messages": [{"role": "user", "content": "What is in my notes on the NAS?"},
+                                                            {"role": "assistant", "content": reply},
+                                                            {"role": "user", "content": "Yes please"}]})
+
+
+def test_server_used_last_turn_is_kept_without_asking(tmp_path, vault, decision_url):
+    seen = []
+    client, _ = setup(tmp_path, {**TOOLS, "mcp_servers": ["vault"], "decision_gate": {"enabled": True, "servers": ["vault"], "memory": False}},
+                      handler=scorer({"vault": 0.0}, seen, recorder([])))
+    with client:
+        r = ask_after(client, USED_VAULT)
+        assert r.headers["x-harness-mcp"] == "vault" and r.headers["x-harness-decision-kept"] == "vault=used_last_turn"
+        assert r.headers["x-harness-decision"] == "not_needed" and seen == []
+
+
+def test_reply_without_tool_use_keeps_nothing(tmp_path, vault, decision_url):
+    seen = []
+    client, _ = setup(tmp_path, {**TOOLS, "mcp_servers": ["vault"], "decision_gate": {"enabled": True, "servers": ["vault"], "memory": False}},
+                      handler=scorer({"vault": 0.1}, seen, recorder([])))
+    with client:
+        r = ask_after(client, "Sure.\n\n---\n*Vault MCP activity: No tools called.*")
+        assert r.headers["x-harness-mcp"] == "none" and "x-harness-decision-kept" not in r.headers
+        assert list(seen[0]["questions"]) == ["vault"]
+
+
+def test_used_last_turn_never_adds_a_server_the_chat_turned_off(tmp_path, vault, decision_url):
+    client, _ = setup(tmp_path, {**TOOLS, "mcp_servers": ["vault"], "decision_gate": {"enabled": True, "servers": ["vault"], "memory": False}},
+                      handler=scorer({"vault": 0.0}, None, recorder([])))
+    with client:
+        r = ask_after(client, USED_VAULT, value="none")
+        assert r.headers["x-harness-mcp"] == "none" and "x-harness-decision-kept" not in r.headers
+
+
+def test_last_turn_tools_reads_only_the_reply_before_the_latest_message():
+    web = "Done.\n\n---\n*MCP activity (Python sandbox, Web search): web_search → web_read (truncated).*"
+    assert {"web_search", "web_read"} <= last_turn_tools([{"role": "user", "content": "a"}, {"role": "assistant", "content": web},
+                                                         {"role": "user", "content": "b"}])
+    # An older reply's tools, or an activity line quoted mid-answer, do not count.
+    assert last_turn_tools([{"role": "assistant", "content": web}, {"role": "user", "content": "b"},
+                            {"role": "assistant", "content": "Plain answer."}, {"role": "user", "content": "c"}]) == frozenset()
+    assert last_turn_tools([{"role": "user", "content": "a"}, {"role": "assistant", "content": "Quote: *MCP activity (Web search): web_read.* ok"},
+                            {"role": "user", "content": "b"}]) == frozenset()
+    assert last_turn_tools([{"role": "user", "content": "a"}]) == frozenset()
+
+
+def test_link_in_the_latest_message_keeps_web():
+    gated = {"web", "vault"}
+    latest = [{"role": "user", "content": "Can you search https://www.itil.com/at-a-glance for me?"}]
+    assert _kept_servers(latest, ("web", "vault"), gated, frozenset()) == {"web": "link"}
+    older = [{"role": "user", "content": "See https://example.com"}, {"role": "assistant", "content": "Ok."},
+             {"role": "user", "content": "Thanks, what is 2 + 2?"}]
+    assert _kept_servers(older, ("web",), gated, frozenset()) == {}
+    # Only a server the chat selected and the gate may drop.
+    assert _kept_servers(latest, ("vault",), gated, frozenset()) == {}
+    assert _kept_servers(latest, ("web",), {"vault"}, frozenset()) == {}
+    assert _kept_servers(latest, ("web",), gated, frozenset({"web_read"})) == {"web": "used_last_turn"}

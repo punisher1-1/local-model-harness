@@ -50,7 +50,7 @@ from mcp_registry import HEADER as MCP_HEADER, known as known_mcp, validate_star
 from backend import BackendPreset, Gen, GEN, catalog, gen, resolve_profile, runtime_headers, thinking_budget
 from trial_backend import client_for, resolve_test_profile
 from chat_memory import chat_save_response, is_command as is_save_command, not_saved_note, RULES as CHAT_MEMORY_RULES
-from decision_gate import DecisionPolicy, decide, decision_headers
+from decision_gate import DecisionPolicy, decide, decision_headers, last_turn_tools
 from client_tools import ToolCall, ToolDefinition, NamedChoice, prepare_history, RULES as CLIENT_TOOL_RULES
 from telemetry import backend_metrics, record_usage, attach_accounting
 from research import ResearchPolicy, NoteStore, research_response, strip_footer, run_line
@@ -567,6 +567,8 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
         if profile.client_system_prompt == "reject" and any(m.role in {"system", "developer"} for m in body.messages):
             raise HTTPException(400, "Client system/developer prompts are disabled")
         history, tool_payload = prepare_history(body, profile, principal)
+        # Read before the footer goes: its activity line says which tools the last reply used.
+        last_tools = last_turn_tools(history)
         # Replayed answers go back without the footer, so the model has none to imitate.
         history = [{**m, "content": strip_footer(m["content"])} if m["role"] == "assistant" else m for m in history]
         if body.stream_options is not None:
@@ -590,7 +592,7 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
             pinned_skill = selected_skill if selected_skill not in {"auto", "none"} else (
                 profile.default_skill if selected_skill == "auto" and request.headers.get(USER_SKILL_HEADER) is None else None)
             servers, recall_on, chosen_skill, decision_state = await decide(app, profile, history, servers, recall_on,
-                                                                            skill_candidates, pinned_skill)
+                                                                            skill_candidates, pinned_skill, last_tools)
             if chosen_skill is not None:
                 system_prompt = app.state.skill_prompts[body.model][chosen_skill]
                 profile_fingerprint = app.state.skill_fingerprints[body.model][chosen_skill]

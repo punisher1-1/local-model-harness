@@ -15,6 +15,10 @@ It is off unless a profile turns it on.
    `/v1/systemone` endpoint, after the last 1,500 characters of the reply it answers (if
    any), labelled `Assistant:` and `User:`, with one yes/no question per gated target (`noul` type), and
    gets back a score from 0 to 1 for each.
+   Two fixed rules keep a gated server before d1 is asked, so it is never put to d1:
+   - **Used last turn:** a server whose tool ran in the reply just before this message, read
+     from that reply's activity line (`MCP activity (...): web_search → web_read.`).
+   - **Link:** `web`, when the latest user message has an http(s) link.
 3. A target scored below `threshold` is skipped for this request: recall is not run, or the
    server's tools and rules are left out of the prompt.
 4. The rest of the request runs as usual.
@@ -109,11 +113,12 @@ Each response carries:
 | `X-Harness-Decision-Scores` | When decided: `memory=0.79,vault=0.12` |
 | `X-Harness-Decision-Skipped` | When decided: the skipped targets, or `none` |
 | `X-Harness-Decision-Skill` | With `skills: true`: the skill sent, or `none` |
+| `X-Harness-Decision-Kept` | When a fixed rule kept a server: `web=link`, `vault=used_last_turn` |
 | `X-Harness-Memory-Status` | `gated` when the gate skipped recall |
 | `X-Harness-MCP` | The servers that actually ran, after the gate |
 
 The harness log has one `decision_gate` event per gated request with the scores,
-threshold and elapsed time. It never logs message text.
+threshold, elapsed time, and any `kept` servers with the rule that kept them. It never logs message text.
 
 ## Limits
 
@@ -124,6 +129,11 @@ threshold and elapsed time. It never logs message text.
   question it scores 0.84; unrelated follow-ups stay at 0.07 or below, and the school
   workflow picks did not change. Anything said further back is not seen, so lower the
   threshold or leave a target ungated if misses show up.
+- The fixed rules cover what d1 sees least: a follow-up to earlier tool work, and a pasted
+  link. The activity line comes back from the client with the conversation, so a client
+  could forge one. That only keeps a server the chat already selected, which is what would
+  happen with the gate off. A client that drops the footer from replayed answers loses the
+  used-last-turn rule, and those turns go to d1 as before.
 - The web question names finding sources and reading a named page. The earlier wording ("a
   live web search for current or external information") handled direct requests ("find two
   peer-reviewed sources", 0.89) but scored that follow-up only 0.55 even with the reply.
