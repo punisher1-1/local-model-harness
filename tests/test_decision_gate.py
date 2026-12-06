@@ -303,3 +303,25 @@ def test_vault_still_dropped_when_no_vault_workflow_applies(tmp_path, vault, dec
         r = vault_chat(client, "Write a haiku about autumn.")
         assert r.headers["x-harness-decision-skill"] == "none" and r.headers["x-harness-mcp"] == "none"
         assert vault == []
+
+
+def test_gate_sees_the_end_of_the_previous_reply(tmp_path, memory_lab, decision_url):
+    # "Yes please" alone says nothing about tools; the reply it answers does.
+    seen = []
+    client, calls = setup(tmp_path, {**RECALL, "decision_gate": {"enabled": True}}, handler=scorer({"memory": 0.2}, seen))
+    offer = "x" * 2000 + " I can read the full page with web_read. Want me to?"
+    with client:
+        ask(client, messages=[{"role": "user", "content": "Search itil.com"},
+                              {"role": "assistant", "content": offer},
+                              {"role": "user", "content": "Yes please"}])
+    state = seen[0]["state"]
+    assert state.startswith("Assistant: x") and state.endswith("Want me to?\n\nUser: Yes please")
+    assert len(state) == len("Assistant: \n\nUser: Yes please") + 1500
+
+
+def test_first_message_is_sent_alone(tmp_path, memory_lab, decision_url):
+    seen = []
+    client, calls = setup(tmp_path, {**RECALL, "decision_gate": {"enabled": True}}, handler=scorer({"memory": 0.2}, seen))
+    with client:
+        ask(client, messages=[{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}])
+    assert seen[0]["state"] == "Hi"

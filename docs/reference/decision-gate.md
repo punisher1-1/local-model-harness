@@ -12,7 +12,8 @@ It is off unless a profile turns it on.
 1. The harness works out what the request would use without the gate: memory recall if the
    profile has it, and the servers the chat selected (`X-Harness-MCP`, or `mcp_default`).
 2. If any of those are gated, it sends the latest user message to the decision model's
-   `/v1/systemone` endpoint with one yes/no question per gated target (`noul` type), and
+   `/v1/systemone` endpoint, after the last 1,500 characters of the reply it answers (if
+   any), labelled `Assistant:` and `User:`, with one yes/no question per gated target (`noul` type), and
    gets back a score from 0 to 1 for each.
 3. A target scored below `threshold` is skipped for this request: recall is not run, or the
    server's tools and rules are left out of the prompt.
@@ -116,9 +117,16 @@ threshold and elapsed time. It never logs message text.
 
 ## Limits
 
-- Only the latest user message is scored. A follow-up such as "and the other one?" carries
-  little signal by itself, so it may score low for memory a longer conversation would need.
-  Lower the threshold, or leave a target ungated, if misses show up.
+- Only the latest user message and the end of the reply before it are scored. Before the
+  reply was added (2026-12-06), "Yes please, I need one or two sentences..." after an offer
+  to read a page with `web_read` scored 0.06 for web, so the follow-up lost the tool it
+  needed and the model said it had no web access. With the reply and the current web
+  question it scores 0.84; unrelated follow-ups stay at 0.07 or below, and the school
+  workflow picks did not change. Anything said further back is not seen, so lower the
+  threshold or leave a target ungated if misses show up.
+- The web question names finding sources and reading a named page. The earlier wording ("a
+  live web search for current or external information") handled direct requests ("find two
+  peer-reviewed sources", 0.89) but scored that follow-up only 0.55 even with the reply.
 - The gate adds one decision-model call before generation: about 0.3 s for two questions
   and 0.5 s for five on a 4 GB laptop GPU running a 2B model.
 - In testing, memory, vault and web separated cleanly (needed: 0.77 to 0.97; not needed:

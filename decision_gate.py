@@ -32,7 +32,11 @@ QUESTIONS = {
               "configuration, services or past projects, or notes they have saved?"),
     "rag": "Does answering this need a search of reference documents in the knowledge base?",
     "kb": "Does answering this need the team's own runbooks or known fixes?",
-    "web": "Does answering this need a live web search for current or external information?",
+    # Names sources and named pages. With the previous reply as context, the earlier "live web
+    # search for current or external information" wording scored a follow-up to web results
+    # 0.55, just over the threshold; this one scores it 0.84 (docs/reference/decision-gate.md).
+    "web": ("Does answering this need searching or reading web pages, such as finding sources, checking facts, "
+            "or reading a page or site the user named, including following up on earlier web results?"),
     "code": "Does answering this need running Python code to calculate, convert or analyze data?",
 }
 # Hand-written questions for the bundled skills. In testing these picked the right school
@@ -51,6 +55,8 @@ SKILL_QUESTIONS = {
 SKILL_SERVERS = {"vault-research": ("vault",)}
 SKILL_KEY = re.compile(r"skill:[a-z][a-z0-9-]{0,63}")
 MAX_STATE_CHARS = 4000
+# The end of the previous reply, where an offer such as "Want me to read the full page?" sits.
+MAX_CONTEXT_CHARS = 1500
 
 
 class DecisionPolicy(BaseModel):
@@ -78,10 +84,20 @@ class DecisionPolicy(BaseModel):
         return self
 
 
-def _latest_user_text(history):
-    for message in reversed(history):
+def _gate_text(history):
+    """The latest user message, after the end of the reply it answers when there is one.
+
+    A follow-up such as "Yes please" scores near zero alone. With the previous reply in
+    front of it, d1 can see the turn continues earlier web or vault work.
+    """
+    for i in range(len(history) - 1, -1, -1):
+        message = history[i]
         if message["role"] == "user" and isinstance(message.get("content"), str):
-            return message["content"][-MAX_STATE_CHARS:]
+            text = message["content"][-MAX_STATE_CHARS:]
+            previous = history[i - 1] if i else None
+            if previous and previous["role"] == "assistant" and isinstance(previous.get("content"), str) and previous["content"].strip():
+                return f"Assistant: {previous['content'][-MAX_CONTEXT_CHARS:]}\n\nUser: {text}"
+            return text
     return None
 
 
@@ -109,7 +125,7 @@ async def decide(app, profile, history, servers, memory_on, skills=(), pinned_sk
     protected = set(SKILL_SERVERS.get(pinned_skill, ()))
     targets = (["memory"] if policy.memory and memory_on else []) + [s for s in servers if s in policy.servers and s not in protected]
     skill_targets = ["skill:" + s for s in skills] if policy.skills else []
-    text = _latest_user_text(history)
+    text = _gate_text(history)
     if not (targets or skill_targets) or not text:
         state["status"] = "not_needed"
         return servers, memory_on, None, state
