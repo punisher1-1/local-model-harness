@@ -1,7 +1,6 @@
 import React, {memo} from 'react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import CopyButton from './CopyButton';
+import MarkdownText from './MarkdownText';
 import {nodeText} from '../client';
 import '../styles/MessageBubble.css';
 
@@ -110,7 +109,7 @@ function MessageBubble({message: m, skillLabel, busy, onResend}) {
           </div>
         </> : (
           <div className={`markdown ${m.status === 'running' && m.content ? 'streaming' : ''}`}>
-            <Markdown remarkPlugins={[remarkGfm]} skipHtml components={markdownComponents}>{m.content}</Markdown>
+            <MarkdownText components={markdownComponents}>{m.content}</MarkdownText>
           </div>
         )}
         {!isUser && m.runs?.length > 0 && <PythonRuns runs={m.runs}/>}

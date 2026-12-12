@@ -19,7 +19,8 @@ other OpenAI clients ─────┘        │
 
 Profiles follow whichever single model vLLM is serving (`backend_model: auto`).
 Exact-ID **presets** in `profiles.yaml` apply tested settings for a known model
-(currently `qwen3.8-27b`); any other model inherits the backend's defaults.
+(currently `qwen3.8-27b`, `qwen4-35b-a3b` and `inkling-2-mini`); any other model inherits
+the backend's defaults.
 
 ## Profiles
 

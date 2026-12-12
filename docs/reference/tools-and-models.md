@@ -176,6 +176,32 @@ Inkling reasoning parser (`local-tools`, `local-bench` and `it-troubleshoot` sen
 budget; ratio profiles send one per call). Then run the benchmark prompts with
 `local-bench` and compare against the Qwen results.
 
+### Qwen4-35B-A3B presets
+
+Every bundled profile with a `qwen3.8-27b` preset also has a `qwen4-35b-a3b` preset, a copy
+of the profile's Qwen 3.8 preset with one change: `reasoning_effort: medium` becomes `high`.
+Qwen4's encoder accepts only `xhigh`, `high`, `low` and `off`, and rejects anything else;
+`high` is its default ("common tasks"), with thinking that the model card describes as more
+concise than earlier Qwen releases. `enable_thinking: true` may be combined with `low`,
+`high` or `xhigh`; `enable_thinking: false` means `off` and conflicts with any other effort.
+Sampling, context windows, thinking caps and `max_images` are kept, because Qwen4's
+recommended sampling matches Qwen 3.x (thinking: temperature 1.0, top_p 0.95, top_k 20,
+min_p 0, presence 0; non-thinking: 0.7, 0.8, 20, 0, presence 1.5), so a profile's tuning
+keeps its meaning.
+
+The vLLM launch must match:
+
+- A build that supports `Qwen4ExpForConditionalGeneration`. vLLM 0.35 does not; the recipe
+  asks for 0.36 or the dedicated `vllm/vllm-openai:qwen4` image.
+- `--served-model-name qwen4-35b-a3b`, `--trust-remote-code` (the tokenizer and chat
+  encoder ship as Python in the model repository), `--reasoning-parser qwen4` and, for tool
+  profiles, `--enable-auto-tool-choice --tool-call-parser qwen4`.
+- On cards where the KV cache must be pinned with `--kv-cache-memory`, leave room for the
+  vision encoder (see [images](images.md)) or images run the server out of memory.
+
+`/tokenize` with `messages` and `add_generation_prompt` returns the same count as the chat
+request's `prompt_tokens`, so `token_count_mode: vllm` works unchanged.
+
 Response headers identify the resolved model and context:
 `X-Harness-Backend-Model`, `X-Harness-Context-Window`. The profile fingerprint covers
 all configured recipes; logs identify the actual backend and effective sampling.

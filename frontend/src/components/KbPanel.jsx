@@ -1,6 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import MarkdownText from './MarkdownText';
 import {kbImport, kbRequest, newId} from '../client';
 
 const LIMIT = 100000;
@@ -94,7 +93,7 @@ function KbPanel() {
         {mode === 'edit'
           ? <textarea aria-label="Article body" value={editing.body} rows={16} maxLength={LIMIT} required spellCheck
               placeholder={'## Symptoms\n…\n\n## Cause\n…\n\n## Fix\n1. …'} onChange={e => setEditing({...editing, body: e.target.value})}/>
-          : <div className="kb-article"><Markdown remarkPlugins={[remarkGfm]} skipHtml>{editing.body || '*Nothing to preview yet.*'}</Markdown></div>}
+          : <div className="kb-article"><MarkdownText>{editing.body || '*Nothing to preview yet.*'}</MarkdownText></div>}
         <div className="skill-editor-meta">
           <button type="button" className="btn secondary-btn" onClick={() => file.current?.click()}>Import .md file</button>
           <input ref={file} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden onChange={importFile}/>
@@ -125,7 +124,7 @@ function KbPanel() {
           {editing.tags.map(t => <span key={t} className="skill-badge">{t}</span>)}
           {' '}Revision {editing.revision}, updated {when(editing.updated_at)} by {editing.updated_by}.
         </p>
-        <div className="kb-article"><Markdown remarkPlugins={[remarkGfm]} skipHtml>{editing.body}</Markdown></div>
+        <div className="kb-article"><MarkdownText>{editing.body}</MarkdownText></div>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="skill-editor-actions">
           <span className="spacer"></span>

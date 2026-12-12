@@ -10,6 +10,12 @@ Build/rebuild the harness Docker image, then open `http://<harness-host>:8200/ch
 
 Choose an authorized profile and optionally a workflow. Workflow and tool choices stick to the chat, and each one is saved with the chat. The workflow picker shows each skill's title and first sentence, and the chosen workflow is sent as `/skill <id>` on every turn. Automatic leaves selection to the harness. On profiles with harness MCP servers, a Tools row turns each server on or off for the chat. The choice is sent as `X-Harness-MCP`; new chats start from the profile's `mcp_default`. See [vault-mcp.md](../docs/reference/vault-mcp.md). Profiles lock after the first message; start a new chat to switch. The server remains responsible for permissions, prompts, memory, generation settings, and compaction.
 
+### LaTeX math
+
+Replies and knowledge base articles draw `$…$`, `$$…$$`, `\(…\)` and `\[…\]` with KaTeX, whose fonts and stylesheet are bundled (no CDN). `src/math.js` finds the formulas before Markdown is parsed and leaves prices (`$5 and $10`), shell variables (`$HOME/$USER`) and code alone. LaTeX that KaTeX does not know, and a formula that is never closed, show as written. Only the display changes: Copy, copying a selection, and saved chats keep the LaTeX.
+
+Formulas are drawn from script because the CSP blocks style attributes in HTML, and `vite.config.js` keeps every font a separate file because the CSP blocks `data:` fonts.
+
 ### Quick skill buttons
 
 Once an answer is complete, the message box shows a **Run on last answer** row with a button for each built-in workflow and each of your skills (the workflow already in effect is left out). A button sends one message that applies that skill to the answer, for example turning a finished troubleshooting chat into a write-up. Text typed in the box first is sent as the instructions instead of the default request. The button's skill applies to that turn only; the chat's Workflow setting does not change.
@@ -28,7 +34,7 @@ A skill shows in every profile until you tick profiles under **Show in profiles*
 
 A chosen user skill is sent as `X-Harness-User-Skill` (never as a `/skill` line). The harness loads it for the signed-in identity and adds it to that request's system prompt after the harness rules, marked as the user's own instructions: it shapes the answer and cannot grant tools or permissions or override harness policy. A skill deleted while a chat or project still uses it falls back to Automatic.
 
-The Settings modal shows the authenticated identity and the profiles, workflows and harness tools it may use; it is read-only. The client displays streamed answers, collapsible reasoning, Markdown tables/code, token usage, and compaction notices. Stop cancels the request; Copy copies a message. Clipboard access requires a browser secure context and may be unavailable over plain LAN HTTP.
+The Settings modal shows the authenticated identity and the profiles, workflows and harness tools it may use; it is read-only. The client displays streamed answers, collapsible reasoning, Markdown tables/code, LaTeX math, token usage, and compaction notices. Stop cancels the request; Copy copies a message. Clipboard access requires a browser secure context and may be unavailable over plain LAN HTTP.
 
 Signing in exchanges the key once for a browser session (`POST /v1/session`). The harness returns an opaque `harness_session` cookie that is HttpOnly, `SameSite=Strict`, and `Secure` when served over HTTPS. Page scripts cannot read it, and the key is not kept in page memory or browser storage. A reload restores the session, and conversations are saved on the harness. Cookie-authenticated requests must also send `X-Harness-Client: chat`. A cross-origin page cannot add that header without a CORS preflight, which the harness never grants.
 
@@ -58,7 +64,7 @@ The `/v1` development proxy targets that backend. The production client uses sam
 
 ## Validation
 
-Node tests cover history replay (only complete answers, workflow directive), the tool-selection header, saved per-chat choices, fragmented UTF-8/SSE, reasoning and usage events, server errors, missing DONE, malformed frames, authentication, and request forwarding. Python tests cover profile authorization and static-shell headers. Browser smoke testing uses a synthetic backend to verify connection, workflow selection, rendered output, usage, and disconnect. It does not establish live model quality or deployment health.
+Node tests cover LaTeX math and the text that must not become math, history replay (only complete answers, workflow directive), the tool-selection header, saved per-chat choices, fragmented UTF-8/SSE, reasoning and usage events, server errors, missing DONE, malformed frames, authentication, and request forwarding. Python tests cover profile authorization and static-shell headers. Browser smoke testing uses a synthetic backend to verify connection, workflow selection, rendered output, usage, and disconnect. It does not establish live model quality or deployment health.
 
 ## Persistent history
 

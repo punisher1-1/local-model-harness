@@ -68,6 +68,25 @@ profiles:
             enable_thinking: true
             reasoning_effort: medium
             preserve_thinking: false
+      qwen4-35b-a3b:
+        # Qwen4-35B-A3B (vllm/vllm-openai:qwen4 image, --served-model-name qwen4-35b-a3b).
+        # Copied from the qwen3.8-27b preset; Qwen4 has no "medium" effort (xhigh/high/low/off), so medium -> high.
+        # Reasoning may use a quarter of each call's output allowance (4,096 of 16,384).
+        thinking_budget_ratio: 0.25
+        # Lower than the general profile for steadier, more literal answers. Qwen advises
+        # against going much lower with thinking on, as it can start repeating itself.
+        temperature: 0.5
+        top_p: 0.9
+        presence_penalty: 1.5
+        context_window: 131072
+        backend_options:
+          top_k: 20
+          min_p: 0.0
+          repetition_penalty: 1.0
+          chat_template_kwargs:
+            enable_thinking: true
+            reasoning_effort: high
+            preserve_thinking: false
     client_tools: true
     request_timeout_seconds: 600
 
@@ -129,6 +148,22 @@ profiles:
           chat_template_kwargs:
             enable_thinking: true
             reasoning_effort: medium
+            preserve_thinking: false
+      qwen4-35b-a3b:
+        # Qwen4-35B-A3B (vllm/vllm-openai:qwen4 image, --served-model-name qwen4-35b-a3b).
+        # Copied from the qwen3.8-27b preset; Qwen4 has no "medium" effort (xhigh/high/low/off), so medium -> high.
+        thinking_budget_ratio: 0.25
+        temperature: 0.7
+        top_p: 0.8
+        presence_penalty: 1.5
+        context_window: 131072
+        backend_options:
+          top_k: 20
+          min_p: 0.0
+          repetition_penalty: 1.0
+          chat_template_kwargs:
+            enable_thinking: true
+            reasoning_effort: high
             preserve_thinking: false
     client_tools: true
     request_timeout_seconds: 600

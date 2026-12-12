@@ -1,0 +1,4 @@
+/* A formula wider than the message scrolls by itself. */
+.katex-display { margin: 12px 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; }
+/* LaTeX that could not be drawn, shown as written. */
+.formula-source { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88em; }
