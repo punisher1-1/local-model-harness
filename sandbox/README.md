@@ -9,7 +9,7 @@ only client is the harness on the harness host, which must send the bearer token
 | File | Purpose |
 |---|---|
 | `server.py` | FastMCP server, container invocation, output caps, token check |
-| `image/` | Runner image: Python 3.12 slim with numpy, pandas, sympy, matplotlib, plus Terraform and ansible-lint (`iac_check.py`); see "Infrastructure checks" |
+| `image/` | Runner image: Python 3.12 slim with numpy, pandas, sympy, matplotlib, plus Terraform and ansible-lint (`iac_check.py`) and script linters (`lint_check.py`); see "Infrastructure checks" and "Script linters" |
 | `harness-sandbox.service` | systemd unit (user `sandbox`, env from `/etc/harness-sandbox.env`) |
 | `selftest.py` | Escape and correctness tests against real Docker |
 | `web_server.py` | Web search (Brave) and page reader MCP server; see "Web search server" below |
@@ -46,7 +46,7 @@ Run these as root on Hermes (`ssh hermes-vm`, then `sudo -i`) unless noted.
    printf 'SANDBOX_TOKEN=%s\nSANDBOX_ALLOWED_HOSTS=<sandbox host>:*\n' "$TOKEN" > /etc/harness-sandbox.env
    chmod 600 /etc/harness-sandbox.env && echo "$TOKEN"
    ```
-6. **Run the escape tests** before the server is reachable. All 19 must pass:
+6. **Run the escape tests** before the server is reachable. All 25 must pass:
    ```bash
    cd /opt/local-ai-harness/sandbox && sudo -u sandbox -g docker /opt/harness-sandbox-venv/bin/python selftest.py <harness host>
    ```
@@ -163,6 +163,36 @@ The two AWS provider lines make up most of the image's 3 GB. A validate
 with four providers took about 7 seconds and stayed within the 512 MB and 64-process
 limits. ansible-lint runs with `--strict` because the rule that checks module arguments
 (a missing required one fails at run time) is still marked experimental.
+
+## Script linters
+
+The image also carries PSScriptAnalyzer (on PowerShell 7), shellcheck and ruff, so the model
+can check scripts it can't run here. From `python_run`:
+```python
+from lint_check import powershell_lint, shell_lint, python_lint
+powershell_lint({"Fix-Cert.ps1": script})                  # for Windows PowerShell 5.1
+powershell_lint({"Report.ps1": script}, version="7.0")     # for PowerShell 7
+shell_lint({"backup.sh": script})
+python_lint({"sync.py": script})
+```
+Reports start with `PASS` or `FAIL`, like the infrastructure checks. Scripts are parsed, never
+run, so the rules in `code_mcp.py` tell the model to write "lint passed, not tested". Lint
+does not check that a module's cmdlets exist: a made-up `Get-AD...` command passes.
+
+- **What fails:** any PSScriptAnalyzer error or warning, shellcheck errors and warnings, and
+  ruff's syntax, undefined-name and likely-bug rules. A few PSScriptAnalyzer style rules
+  (`Write-Host`, singular nouns and others in `POWERSHELL_NOTES`) are printed as notes only.
+- **Windows PowerShell 5.1 is the default target**, because that is what Windows ships and
+  Intune runs. PowerShell 7 syntax (`??`), commands and parameters (`-Parallel`) fail.
+- **Versions and checksums** for PowerShell and PSScriptAnalyzer are pinned in the Dockerfile.
+  Renovate does not update them: take the new SHA-256 from the GitHub release page and
+  change both lines. shellcheck and ruff are in `image/requirements.txt`.
+- **Platform profiles are trimmed at build time** (`image/trim_profiles.py`). The full set
+  that PSScriptAnalyzer ships ran out of memory at 512 MB. The build fails if the trimmed
+  profiles stop catching `-Parallel`.
+
+PowerShell adds about 240 MB to the image. One lint takes 1 to 2 seconds and runs inside the
+existing limits; none were loosened.
 
 ## Updating
 

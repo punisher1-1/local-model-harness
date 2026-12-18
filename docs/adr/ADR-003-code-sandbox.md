@@ -18,7 +18,9 @@ Decisions already made:
 - **The model runs the code**, not the user. There is no terminal pane.
 - **Python only:** Python 3.12 with numpy, pandas, sympy and matplotlib. (Amended 2026-11-28:
   the image also carries Terraform and ansible-lint, called from Python through `iac_check`,
-  so the model can validate infrastructure code it writes. Still one tool, `python_run`.)
+  so the model can validate infrastructure code it writes. Still one tool, `python_run`.
+  Amended 2026-12-18: PSScriptAnalyzer, shellcheck and ruff are called the same way through
+  `lint_check`. PowerShell is in the image only to lint; the container limits are unchanged.)
 - **Hermes is repurposed** as a dedicated sandbox host. Whatever runs there now is stopped.
 - **No network** from inside the sandbox. Packages are baked into the image.
 

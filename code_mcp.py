@@ -26,7 +26,8 @@ class Run(BaseModel):
 
 SCHEMAS = [{"type": "function", "function": {"name": "python_run",
     "description": ("Run a complete Python 3.12 script in a fresh sandbox (numpy, pandas, sympy, matplotlib; "
-                    "Terraform and ansible-lint through the iac_check module; "
+                    "Terraform and ansible-lint through the iac_check module; PowerShell, shell and Python "
+                    "linters through lint_check; "
                     "no network, no files kept, 30-second limit). Nothing carries over between runs, so include "
                     "every import and definition. print() the results you need; returns stdout, stderr and exit code."),
     "parameters": Run.model_json_schema()}}]
@@ -77,7 +78,20 @@ tool's messages. Fix every FAIL and run again. Show the files exactly as they la
 validated and name the check that passed; label any you could not validate "not
 validated". Registry and Git modules cannot be downloaded: replace one with the resources
 it creates or a local module. A PASS means syntax, references, function names and
-arguments are valid, not that the design works or is secure; do not claim more."""
+arguments are valid, not that the design works or is secure; do not claim more.
+
+It can lint scripts too, without running them. When the answer contains a PowerShell or
+shell script, check it before answering, in a python_run such as:
+    from lint_check import powershell_lint, shell_lint, python_lint
+    powershell_lint({"Fix-Cert.ps1": r'''<script>'''})
+    shell_lint({"backup.sh": r'''<script>'''})
+Keep the r before the quotes, or backslashes in Windows paths change.
+powershell_lint checks for Windows PowerShell 5.1, which Windows and Intune use; add
+version="7.0" only for a script meant for PowerShell 7. Fix every FAIL and run again, then
+show the script exactly as it last passed. Use python_lint for Python that cannot run here,
+such as a script that needs the network. After a pass, write "lint passed, not tested"
+beside the script: lint does not show that the script does the right thing or that a
+module's cmdlets and parameters exist. One-line commands need no lint."""
 
 
 class CodeStore:

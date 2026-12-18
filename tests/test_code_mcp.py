@@ -172,3 +172,10 @@ def test_rules_require_validating_infrastructure_code():
     assert "from iac_check import terraform_validate, ansible_lint" in text
     assert "Fix every FAIL and run again" in text and 'label any you could not validate "not validated"' in text
     assert "not that the design works or is secure" in text
+
+
+def test_rules_require_linting_scripts_without_claiming_a_test():
+    text = rules_text()
+    assert "When the answer contains a PowerShell or shell script, check it before answering" in text
+    assert "from lint_check import powershell_lint, shell_lint, python_lint" in text
+    assert "Keep the r before the quotes" in text and 'write "lint passed, not tested"' in text

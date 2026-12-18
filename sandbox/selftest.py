@@ -69,6 +69,26 @@ CASES = [
      "from iac_check import ansible_lint\nansible_lint({'site.yml': '''\n- name: Firewall\n  hosts: all\n  tasks:\n"
      "    - name: Open SSH\n      ansible.posix.firewalld:\n        port: 22/tcp\n        permanent: true\n'''})",
      lambda r: "ANSIBLE-LINT: FAIL" in r["stdout"] and "missing required arguments: state" in r["stdout"]),
+    ("PowerShell lint passes a clean 5.1 script",
+     "from lint_check import powershell_lint\npowershell_lint({'Get-Cert.ps1': r'''\n"
+     "$certs = Get-ChildItem -Path 'Cert:\\LocalMachine\\My' | Where-Object { $_.Issuer -like '*CA*' }\n"
+     "foreach ($cert in $certs) { Write-Output $cert.Thumbprint }\n'''})",
+     lambda r: "POWERSHELL LINT (for PowerShell 5.1): PASS" in r["stdout"]),
+    ("PowerShell lint reports a script that does not parse",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': 'if ($true) { Get-Date'})",
+     lambda r: "5.1): FAIL" in r["stdout"] and "ParseError" in r["stdout"]),
+    ("PowerShell lint catches PowerShell 7 syntax and parameters in a 5.1 script",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': '$x = $null ?? 1\\n$x | ForEach-Object -Parallel { $_ }'})",
+     lambda r: "PSUseCompatibleSyntax" in r["stdout"] and "'Parallel' is not available" in r["stdout"]),
+    ("PowerShell lint accepts the same script for PowerShell 7",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': '$x = $null ?? 1\\n$x | ForEach-Object -Parallel { $_ }'}, version='7.0')",
+     lambda r: "POWERSHELL LINT (for PowerShell 7.0): PASS" in r["stdout"]),
+    ("shell lint catches an unsafe rm and passes a clean script",
+     "from lint_check import shell_lint\nshell_lint({'a.sh': 'rm -rf $DIR/*'})\nshell_lint({'b.sh': '#!/bin/bash\\necho ok'})",
+     lambda r: "SHELL LINT: FAIL" in r["stdout"] and "SC2115" in r["stdout"] and "SHELL LINT: PASS" in r["stdout"]),
+    ("python lint catches an undefined name",
+     "from lint_check import python_lint\npython_lint({'a.py': 'print(missing)'})",
+     lambda r: "PYTHON LINT: FAIL" in r["stdout"] and "F821" in r["stdout"]),
 ]
 
 
