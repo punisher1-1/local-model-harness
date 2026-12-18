@@ -46,7 +46,7 @@ Run these as root on Hermes (`ssh hermes-vm`, then `sudo -i`) unless noted.
    printf 'SANDBOX_TOKEN=%s\nSANDBOX_ALLOWED_HOSTS=<sandbox host>:*\n' "$TOKEN" > /etc/harness-sandbox.env
    chmod 600 /etc/harness-sandbox.env && echo "$TOKEN"
    ```
-6. **Run the escape tests** before the server is reachable. All 25 must pass:
+6. **Run the escape tests** before the server is reachable. All 27 must pass:
    ```bash
    cd /opt/local-ai-harness/sandbox && sudo -u sandbox -g docker /opt/harness-sandbox-venv/bin/python selftest.py <harness host>
    ```
@@ -177,13 +177,19 @@ python_lint({"sync.py": script})
 ```
 Reports start with `PASS` or `FAIL`, like the infrastructure checks. Scripts are parsed, never
 run, so the rules in `code_mcp.py` tell the model to write "lint passed, not tested". Lint
-does not check that a module's cmdlets exist: a made-up `Get-AD...` command passes.
+does not check that a module's cmdlets exist: a made-up `Get-AD...` command passes. Each report
+says so itself, because models repeat a tool's own wording more reliably than general rules.
 
 - **What fails:** any PSScriptAnalyzer error or warning, shellcheck errors and warnings, and
   ruff's syntax, undefined-name and likely-bug rules. A few PSScriptAnalyzer style rules
   (`Write-Host`, singular nouns and others in `POWERSHELL_NOTES`) are printed as notes only.
 - **Windows PowerShell 5.1 is the default target**, because that is what Windows ships and
   Intune runs. PowerShell 7 syntax (`??`), commands and parameters (`-Parallel`) fail.
+- **.NET types that probably don't exist get a `CHECK` line,** not a failure. Types from modules,
+  or from assemblies the list doesn't cover (Windows Forms, `System.Web`), only get a note.
+  A name counts as known if PowerShell in the image has it or if it is in the Windows
+  PowerShell 5.1 type list (`types.txt`, written by `trim_profiles.py`). Methods and
+  properties are not checked.
 - **Versions and checksums** for PowerShell and PSScriptAnalyzer are pinned in the Dockerfile.
   Renovate does not update them: take the new SHA-256 from the GitHub release page and
   change both lines. shellcheck and ruff are in `image/requirements.txt`.

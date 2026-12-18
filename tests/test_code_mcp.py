@@ -179,3 +179,4 @@ def test_rules_require_linting_scripts_without_claiming_a_test():
     assert "When the answer contains a PowerShell or shell script, check it before answering" in text
     assert "from lint_check import powershell_lint, shell_lint, python_lint" in text
     assert "Keep the r before the quotes" in text and 'write "lint passed, not tested"' in text
+    assert "A CHECK line names a .NET type that probably does not exist" in text

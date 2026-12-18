@@ -49,7 +49,8 @@ def test_powershell_style_findings_are_notes_not_failures(calls, capsys):
     assert lint_check.powershell_lint({"a.ps1": "x"})
     out = capsys.readouterr().out
     assert "5.1): PASS" in out and "NOTE: a.ps1:1: Warning PSAvoidUsingWriteHost" in out
-    assert "NOTE: Lint only: the script was not run." in out
+    assert "NOTE: The script was not run. Lint does not confirm that its cmdlets, parameters, methods or paths exist" in out
+    assert 'NOTE: Label the script "lint passed, not tested"' in out
 
 
 def test_non_ascii_text_fails_with_a_fix_the_model_can_make(calls, capsys):
@@ -99,3 +100,53 @@ def test_python_lint_reports_findings(calls, capsys):
     assert not lint_check.python_lint({"a.py": "x"})
     assert lint_check.python_lint({"a.py": "x"})
     assert "F821" in capsys.readouterr().out
+
+
+def test_the_label_line_is_only_for_a_pass(calls, capsys):
+    calls[1].append((0, json.dumps([finding("SomeRule", "Error")])))
+    lint_check.powershell_lint({"a.ps1": "x"})
+    out = capsys.readouterr().out
+    assert "The script was not run" in out and "Label the script" not in out
+
+
+CERTS = "System.Security.Cryptography.X509Certificates."
+
+
+def unknown(name, *namespaces):
+    return {"file": "a.ps1", "line": 3, "rule": "UnknownType", "severity": "Type", "message": name,
+            "namespaces": list(namespaces)}
+
+
+@pytest.fixture
+def windows_types(monkeypatch, tmp_path):
+    path = tmp_path / "types.txt"
+    path.write_text("\n".join([CERTS + "OpenFlags", CERTS + "X509Store", "System.Windows.Forms.Form", "adsi"]))
+    monkeypatch.setattr(lint_check, "WINDOWS_TYPES", path)
+
+
+def test_made_up_types_get_a_check_line_with_the_real_name_but_do_not_fail(calls, capsys, windows_types):
+    calls[1].append((0, json.dumps([unknown(CERTS + "StoreFlags")])))
+    assert lint_check.powershell_lint({"a.ps1": "x"})
+    out = capsys.readouterr().out
+    assert f"CHECK: a.ps1:3: type [{CERTS}StoreFlags] not found" in out
+    assert "so the name is probably wrong" in out and f"Similar: {CERTS}OpenFlags" in out
+
+
+def test_types_windows_has_are_not_reported(calls, capsys, windows_types):
+    calls[1].append((0, json.dumps([unknown("system.windows.forms.form"), unknown("Windows.Forms.Form"),
+                                    unknown("Form", "System.Windows.Forms"), unknown("ADSI")])))
+    assert lint_check.powershell_lint({"a.ps1": "x"})
+    assert "CHECK" not in capsys.readouterr().out
+
+
+def test_types_that_may_come_from_a_module_only_get_a_note(calls, capsys, windows_types):
+    calls[1].append((0, json.dumps([unknown("Contoso.Api.Client"), unknown("Client", "Contoso.Api")])))
+    assert lint_check.powershell_lint({"a.ps1": "x"})
+    out = capsys.readouterr().out
+    assert out.count("NOTE: a.ps1:3: could not confirm type") == 2 and "CHECK" not in out
+
+
+def test_a_short_name_that_resolves_to_nothing_gets_a_check_line(calls, capsys, windows_types):
+    calls[1].append((0, json.dumps([unknown("Strng")])))
+    assert lint_check.powershell_lint({"a.ps1": "x"})
+    assert "CHECK: a.ps1:3: type [Strng] not found" in capsys.readouterr().out

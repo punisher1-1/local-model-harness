@@ -83,6 +83,13 @@ CASES = [
     ("PowerShell lint accepts the same script for PowerShell 7",
      "from lint_check import powershell_lint\npowershell_lint({'a.ps1': '$x = $null ?? 1\\n$x | ForEach-Object -Parallel { $_ }'}, version='7.0')",
      lambda r: "POWERSHELL LINT (for PowerShell 7.0): PASS" in r["stdout"]),
+    ("PowerShell lint points out a .NET type that does not exist",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': '[System.Security.Cryptography.X509Certificates.StoreFlags]::ReadWrite'})",
+     lambda r: "CHECK: a.ps1:1: type" in r["stdout"] and "X509Certificates.OpenFlags" in r["stdout"]),
+    ("PowerShell lint knows Windows-only types and types the script defines",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': 'class Item { [string]$Name }\\n[Item]::new()\\n"
+     "[adsi]''\\n[System.Management.ManagementObject]$null\\n[ordered]@{ a = 1 }'})",
+     lambda r: "5.1): PASS" in r["stdout"] and "CHECK" not in r["stdout"]),
     ("shell lint catches an unsafe rm and passes a clean script",
      "from lint_check import shell_lint\nshell_lint({'a.sh': 'rm -rf $DIR/*'})\nshell_lint({'b.sh': '#!/bin/bash\\necho ok'})",
      lambda r: "SHELL LINT: FAIL" in r["stdout"] and "SC2115" in r["stdout"] and "SHELL LINT: PASS" in r["stdout"]),

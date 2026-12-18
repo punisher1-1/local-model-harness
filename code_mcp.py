@@ -88,8 +88,9 @@ shell script, check it before answering, in a python_run such as:
 Keep the r before the quotes, or backslashes in Windows paths change.
 powershell_lint checks for Windows PowerShell 5.1, which Windows and Intune use; add
 version="7.0" only for a script meant for PowerShell 7. Fix every FAIL and run again, then
-show the script exactly as it last passed. Use python_lint for Python that cannot run here,
-such as a script that needs the network. After a pass, write "lint passed, not tested"
+show the script exactly as it last passed. A CHECK line names a .NET type that probably
+does not exist: correct it and run again. Tell the user about any type left unconfirmed.
+Use python_lint for Python that cannot run here, such as a script that needs the network. After a pass, write "lint passed, not tested"
 beside the script: lint does not show that the script does the right thing or that a
 module's cmdlets and parameters exist. One-line commands need no lint."""
 
