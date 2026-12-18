@@ -46,7 +46,7 @@ Run these as root on Hermes (`ssh hermes-vm`, then `sudo -i`) unless noted.
    printf 'SANDBOX_TOKEN=%s\nSANDBOX_ALLOWED_HOSTS=<sandbox host>:*\n' "$TOKEN" > /etc/harness-sandbox.env
    chmod 600 /etc/harness-sandbox.env && echo "$TOKEN"
    ```
-6. **Run the escape tests** before the server is reachable. All 27 must pass:
+6. **Run the escape tests** before the server is reachable. All 29 must pass:
    ```bash
    cd /opt/local-ai-harness/sandbox && sudo -u sandbox -g docker /opt/harness-sandbox-venv/bin/python selftest.py <harness host>
    ```
@@ -190,6 +190,9 @@ says so itself, because models repeat a tool's own wording more reliably than ge
   A name counts as known if PowerShell in the image has it or if it is in the Windows
   PowerShell 5.1 type list (`types.txt`, written by `trim_profiles.py`). Methods and
   properties are not checked.
+- **Parameters that only exist in a provider's drive** (`Remove-Item -DeleteKey` on `Cert:`,
+  `Set-ItemProperty -Type` on the registry) pass with a note. PSScriptAnalyzer's 5.1 list lacks
+  them; the manual below says which they are.
 - **Versions and checksums** for PowerShell and PSScriptAnalyzer are pinned in the Dockerfile.
   Renovate does not update them: take the new SHA-256 from the GitHub release page and
   change both lines. shellcheck and ruff are in `image/requirements.txt`.
@@ -199,6 +202,28 @@ says so itself, because models repeat a tool's own wording more reliably than ge
 
 PowerShell adds about 240 MB to the image. One lint takes 1 to 2 seconds and runs inside the
 existing limits; none were loosened.
+
+### PowerShell manual
+
+`powershell_manual.py` lets the model look up what really exists before it writes a script:
+```python
+from powershell_manual import powershell_help
+powershell_help("Remove-Item")                 # parameters and examples
+powershell_help("Remove-Item", "-DeleteKey")   # one parameter
+powershell_help("X509Certificate2", "Delete")  # NOT FOUND, with the real members
+```
+- **Commands and about_ topics** come from Microsoft's
+  [PowerShell-Docs](https://github.com/MicrosoftDocs/PowerShell-Docs) (`reference/5.1` only,
+  [CC BY 4.0](https://github.com/MicrosoftDocs/PowerShell-Docs/blob/main/LICENSE.md)). The build
+  removes page metadata and links. The newer versions are left out so that their features are
+  not mistaken for 5.1's.
+- **.NET types** come from PSScriptAnalyzer's recording of a real Windows PowerShell 5.1.
+- **Not covered:** separate modules (ActiveDirectory, PKI, Microsoft Graph, Intune) and
+  assemblies PowerShell does not load at start (Windows Forms). These are reported as not
+  covered, not as wrong.
+- **To update it,** change `POWERSHELL_DOCS_COMMIT` in the Dockerfile and build. The build stops
+  and prints the new checksum for `POWERSHELL_DOCS_SHA256`. The build host must be able to reach
+  `github.com` and `codeload.github.com`.
 
 ## Updating
 

@@ -27,7 +27,7 @@ class Run(BaseModel):
 SCHEMAS = [{"type": "function", "function": {"name": "python_run",
     "description": ("Run a complete Python 3.12 script in a fresh sandbox (numpy, pandas, sympy, matplotlib; "
                     "Terraform and ansible-lint through the iac_check module; PowerShell, shell and Python "
-                    "linters through lint_check; "
+                    "linters through lint_check; the Windows PowerShell 5.1 manual through powershell_manual; "
                     "no network, no files kept, 30-second limit). Nothing carries over between runs, so include "
                     "every import and definition. print() the results you need; returns stdout, stderr and exit code."),
     "parameters": Run.model_json_schema()}}]
@@ -90,9 +90,20 @@ powershell_lint checks for Windows PowerShell 5.1, which Windows and Intune use;
 version="7.0" only for a script meant for PowerShell 7. Fix every FAIL and run again, then
 show the script exactly as it last passed. A CHECK line names a .NET type that probably
 does not exist: correct it and run again. Tell the user about any type left unconfirmed.
-Use python_lint for Python that cannot run here, such as a script that needs the network. After a pass, write "lint passed, not tested"
-beside the script: lint does not show that the script does the right thing or that a
-module's cmdlets and parameters exist. One-line commands need no lint."""
+Use python_lint for Python that cannot run here, such as a script that needs the network.
+After a pass, write "lint passed, not tested" beside the script: lint does not show that the script does the right thing or that a
+module's cmdlets and parameters exist. One-line commands need no lint.
+
+Windows PowerShell 5.1's manual is in the sandbox too. Before you write a PowerShell script,
+look up in one python_run each cmdlet that changes or deletes something and each .NET type
+whose methods you call, and use only what it returns:
+    from powershell_manual import powershell_help
+    powershell_help("Remove-Item")                 # parameters and examples
+    powershell_help("Remove-Item", "-DeleteKey")   # one parameter
+    powershell_help("X509Certificate2", "Delete")  # does this .NET type have this member?
+    powershell_help("about_Certificate_Provider", "expired")  # search one topic
+Replace a parameter or member that is NOT FOUND. A command or type the manual does not cover
+may still exist: say you could not confirm it."""
 
 
 class CodeStore:

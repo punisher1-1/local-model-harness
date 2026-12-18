@@ -90,6 +90,14 @@ CASES = [
      "from lint_check import powershell_lint\npowershell_lint({'a.ps1': 'class Item { [string]$Name }\\n[Item]::new()\\n"
      "[adsi]''\\n[System.Management.ManagementObject]$null\\n[ordered]@{ a = 1 }'})",
      lambda r: "5.1): PASS" in r["stdout"] and "CHECK" not in r["stdout"]),
+    ("PowerShell lint accepts 5.1 parameters that only a provider's drive has",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': 'Get-ChildItem Cert:/LocalMachine/My -ExpiringInDays 0 | Remove-Item -DeleteKey\\n"
+     "Set-ItemProperty HKLM:/x -Name a -Value 1 -Type DWord'})",
+     lambda r: "5.1): PASS" in r["stdout"] and "-DeleteKey is valid in 5.1" in r["stdout"]),
+    ("the PowerShell manual knows real and made-up parameters and methods",
+     "from powershell_manual import powershell_help as h\nprint([h('Remove-Item', '-DeleteKey'), h('ForEach-Object', '-Parallel'), "
+     "h('X509Certificate2', 'Delete'), h('X509Store', 'Remove'), h('Get-ADUser')])",
+     lambda r: "[True, False, False, True, False]" in r["stdout"]),
     ("shell lint catches an unsafe rm and passes a clean script",
      "from lint_check import shell_lint\nshell_lint({'a.sh': 'rm -rf $DIR/*'})\nshell_lint({'b.sh': '#!/bin/bash\\necho ok'})",
      lambda r: "SHELL LINT: FAIL" in r["stdout"] and "SC2115" in r["stdout"] and "SHELL LINT: PASS" in r["stdout"]),

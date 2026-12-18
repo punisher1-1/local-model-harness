@@ -3,7 +3,7 @@
 #
 # Besides Python it carries Terraform and ansible-lint, so the model can validate the
 # infrastructure code it writes (iac_check.py), and PSScriptAnalyzer, shellcheck and ruff
-# for scripts (lint_check.py). Runs have no network, so the Terraform providers, Ansible
+# for scripts (lint_check.py), with the PowerShell manual (powershell_manual.py). Runs have no network, so the Terraform providers, Ansible
 # collections and PowerShell are downloaded here, at build time.
 ARG TERRAFORM_VERSION=1.17.2
 # PowerShell LTS line. The checksums are the ones GitHub publishes for each release file;
@@ -12,6 +12,10 @@ ARG POWERSHELL_VERSION=7.6.11
 ARG POWERSHELL_SHA256=8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798
 ARG PSSCRIPTANALYZER_VERSION=1.25.0
 ARG PSSCRIPTANALYZER_SHA256=14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60
+# Microsoft's PowerShell docs at one commit. build_manual.py prints the checksum it found
+# when the two do not match.
+ARG POWERSHELL_DOCS_COMMIT=7fc681d1cd5cfb1a3129621e5be5d53fcee80f66
+ARG POWERSHELL_DOCS_SHA256=def34381cfcaffa7e59f4055041a642cabfa143bdf5d489d0eaf407445e69752
 
 FROM python:3.12-slim AS terraform
 ARG TERRAFORM_VERSION
@@ -31,14 +35,21 @@ ARG POWERSHELL_VERSION
 ARG POWERSHELL_SHA256
 ARG PSSCRIPTANALYZER_VERSION
 ARG PSSCRIPTANALYZER_SHA256
+ARG POWERSHELL_DOCS_COMMIT
+ARG POWERSHELL_DOCS_SHA256
 ADD https://github.com/PowerShell/PowerShell/releases/download/v${POWERSHELL_VERSION}/powershell-${POWERSHELL_VERSION}-linux-x64.tar.gz /tmp/powershell.tar.gz
 ADD https://github.com/PowerShell/PSScriptAnalyzer/releases/download/${PSSCRIPTANALYZER_VERSION}/PSScriptAnalyzer.${PSSCRIPTANALYZER_VERSION}.nupkg /tmp/pssa.zip
+ADD https://github.com/MicrosoftDocs/PowerShell-Docs/archive/${POWERSHELL_DOCS_COMMIT}.tar.gz /tmp/docs.tar.gz
 RUN echo "${POWERSHELL_SHA256}  /tmp/powershell.tar.gz" | sha256sum -c - \
     && echo "${PSSCRIPTANALYZER_SHA256}  /tmp/pssa.zip" | sha256sum -c - \
     && mkdir -p /opt/powershell && tar -xzf /tmp/powershell.tar.gz -C /opt/powershell \
     && python -m zipfile -e /tmp/pssa.zip /opt/powershell/Modules/PSScriptAnalyzer \
     && chmod -R a+rX /opt/powershell && chmod 755 /opt/powershell/pwsh
-COPY powershell_lint.ps1 trim_profiles.py /opt/powershell/
+COPY powershell_lint.ps1 trim_profiles.py build_manual.py /opt/powershell/
+RUN mkdir /tmp/docs && tar -xzf /tmp/docs.tar.gz -C /tmp/docs --strip-components=1 --wildcards '*/reference/5.1' \
+    && cd /opt/powershell && python build_manual.py /tmp/docs/reference/5.1 "${POWERSHELL_DOCS_SHA256}" \
+       Modules/PSScriptAnalyzer/compatibility_profiles/win-48_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework.json manual \
+    && rm build_manual.py
 # The trial lint must find -Parallel. It also makes the rule write its union of the two
 # profiles into the folder, which a run could not do (read-only).
 RUN cd /opt/powershell && python trim_profiles.py Modules/PSScriptAnalyzer/compatibility_profiles lint-profiles \
@@ -60,7 +71,7 @@ COPY terraformrc /etc/terraformrc
 COPY --from=powershell /opt/powershell /opt/powershell
 RUN ln -s /opt/powershell/pwsh /usr/local/bin/pwsh
 # Into site-packages, because python -I ignores PYTHONPATH.
-COPY iac_check.py lint_check.py /usr/local/lib/python3.12/site-packages/
+COPY iac_check.py lint_check.py powershell_manual.py /usr/local/lib/python3.12/site-packages/
 ENV MPLBACKEND=Agg MPLCONFIGDIR=/work/.matplotlib PYTHONDONTWRITEBYTECODE=1 \
     TF_CLI_CONFIG_FILE=/etc/terraformrc CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1 \
     ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections ANSIBLE_HOME=/work/.ansible \

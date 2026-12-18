@@ -150,3 +150,16 @@ def test_a_short_name_that_resolves_to_nothing_gets_a_check_line(calls, capsys, 
     calls[1].append((0, json.dumps([unknown("Strng")])))
     assert lint_check.powershell_lint({"a.ps1": "x"})
     assert "CHECK: a.ps1:3: type [Strng] not found" in capsys.readouterr().out
+
+
+def test_parameters_that_a_provider_adds_are_a_note_not_a_failure(calls, capsys, monkeypatch):
+    monkeypatch.setattr(lint_check, "provider_parameter",
+                        lambda command, parameter: "Certificate" if parameter == "DeleteKey" else None)
+    item = finding("PSUseCompatibleCommands", "Warning", 4)
+    item["message"] = "The parameter 'DeleteKey' is not available for command 'Remove-Item' by default in PowerShell"
+    calls[1].append((0, json.dumps([item])))
+    assert lint_check.powershell_lint({"a.ps1": "x"})
+    assert "NOTE: a.ps1:4: Remove-Item -DeleteKey is valid in 5.1" in capsys.readouterr().out
+    other = dict(item, message=item["message"].replace("DeleteKey", "Parallel"))
+    calls[1].append((0, json.dumps([other])))
+    assert not lint_check.powershell_lint({"a.ps1": "x"})

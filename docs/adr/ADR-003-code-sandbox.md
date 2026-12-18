@@ -20,7 +20,9 @@ Decisions already made:
   the image also carries Terraform and ansible-lint, called from Python through `iac_check`,
   so the model can validate infrastructure code it writes. Still one tool, `python_run`.
   Amended 2026-12-18: PSScriptAnalyzer, shellcheck and ruff are called the same way through
-  `lint_check`. PowerShell is in the image only to lint; the container limits are unchanged.)
+  `lint_check`, and the Windows PowerShell 5.1 manual can be searched through
+  `powershell_manual`. PowerShell is in the image only to lint; the container limits are
+  unchanged.)
 - **Hermes is repurposed** as a dedicated sandbox host. Whatever runs there now is stopped.
 - **No network** from inside the sandbox. Packages are baked into the image.
 

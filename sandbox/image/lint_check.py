@@ -13,9 +13,11 @@ such as ActiveDirectory or Microsoft.Graph exists. powershell_lint adds a CHECK 
 """
 import difflib
 import json
+import re
 from pathlib import Path
 
 from iac_check import _report, _run, _write
+from powershell_manual import provider_parameter
 
 # Style opinions, or rules with known false alarms. Reported, but not a reason to fail.
 POWERSHELL_NOTES = {"PSAvoidUsingWriteHost", "PSUseSingularNouns", "PSReviewUnusedParameter",
@@ -68,6 +70,20 @@ def _type_checks(findings):
     return checks, notes
 
 
+def _provider_note(finding):
+    """A note for a parameter that a provider adds, such as Remove-Item -DeleteKey on Cert:.
+
+    PSUseCompatibleCommands reports these as missing from 5.1, because its list was recorded
+    outside those drives. Failing them would push the model away from correct code.
+    """
+    match = re.match(r"The parameter '([^']+)' is not available for command '([^']+)'", finding["message"])
+    if finding["rule"] != "PSUseCompatibleCommands" or not match:
+        return None
+    provider = provider_parameter(match.group(2), match.group(1))
+    return provider and (f"{match.group(2)} -{match.group(1)} is valid in 5.1, but only on a path in the "
+                         f"{provider} provider's drive.")
+
+
 def _require(files, *suffixes):
     """A file the linter would skip must not count as a pass."""
     if isinstance(files, dict):
@@ -96,6 +112,9 @@ def powershell_lint(files, version="5.1"):
     checks, notes = _type_checks([f for f in findings if f["severity"] == "Type"])
     for f in findings:
         if f["severity"] == "Type":
+            continue
+        if note := _provider_note(f):
+            notes.append(f"{f['file']}:{f['line']}: {note}")
             continue
         where = f["file"] + (f":{f['line']}" if f["line"] else "")
         line = f"{where}: {f['severity']} {f['rule']}: {f['message']}"
