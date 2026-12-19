@@ -205,3 +205,13 @@ def test_an_unexpected_error_ends_the_stream_with_a_message(tmp_path, monkeypatc
         r = ask(client, stream=True)
     assert r.status_code == 200
     assert "The harness hit an internal error. Request ID: " in r.text and r.text.rstrip().endswith("data: [DONE]")
+
+
+def test_rules_ask_for_a_search_before_writing_scripts():
+    from pathlib import Path
+    from kb_store import RULES
+    text = " ".join(RULES.split())
+    assert "search it before writing a script, a configuration or setup steps, and before running any code" in text
+    assert "An article's test results cover its own code, not your changed version." in text
+    prompt = (Path(__file__).parent.parent / "prompts" / "it-general.md").read_text()
+    assert "before writing any script, configuration or setup steps" in prompt
