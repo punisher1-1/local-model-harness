@@ -190,6 +190,9 @@ says so itself, because models repeat a tool's own wording more reliably than ge
   A name counts as known if PowerShell in the image has it or if it is in the Windows
   PowerShell 5.1 type list (`types.txt`, written by `trim_profiles.py`). Methods and
   properties are not checked.
+- **`Cert:\LocalMachine\Personal` fails** (also `CurrentUser`). "Personal" is only the name Windows
+  displays; the store is called `My`. Models make this mistake and PSScriptAnalyzer does not
+  check paths. No other path is checked.
 - **Parameters that only exist in a provider's drive** (`Remove-Item -DeleteKey` on `Cert:`,
   `Set-ItemProperty -Type` on the registry) pass with a note. PSScriptAnalyzer's 5.1 list lacks
   them; the manual below says which they are.

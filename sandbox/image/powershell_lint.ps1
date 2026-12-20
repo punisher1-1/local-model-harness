@@ -1,7 +1,7 @@
 # Run PSScriptAnalyzer on every PowerShell file under -Path and print the findings as a
 # JSON array, plus the .NET types a script names that PowerShell here cannot find (severity
-# "Type"; lint_check.py compares those with the Windows list). Called by lint_check.py. The
-# scripts are only parsed, never executed.
+# "Type"; lint_check.py compares those with the Windows list) and certificate paths that use
+# the display name Personal. Called by lint_check.py. The scripts are only parsed, never executed.
 param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -64,6 +64,23 @@ function Get-TypeFinding($File, $Relative) {
     }
 }
 
+function Get-CertStoreFinding($File, $Relative) {
+    # Windows displays the store My as "Personal", so Cert:\LocalMachine\Personal looks right but
+    # does not exist. Only strings that are such a path count, not comments or log messages.
+    $ast = [Management.Automation.Language.Parser]::ParseFile($File, [ref]$null, [ref]$null)
+    $ast.FindAll({ $args[0] -is [Management.Automation.Language.StringConstantExpressionAst] -or
+                   $args[0] -is [Management.Automation.Language.ExpandableStringExpressionAst] }, $true) |
+        Where-Object { $_.Value -match '^\s*(?:(?:Microsoft\.PowerShell\.Security\\)?Certificate::|Cert:)[\\/]*([^\\/]+)[\\/]+Personal(?:[\\/]|\s*$)' } |
+        ForEach-Object {
+            $null = $_.Value -match '[:\\/]([^:\\/]+)[\\/]+Personal(?:[\\/]|\s*$)'
+            [ordered]@{
+                file = $Relative; line = $_.Extent.StartLineNumber; rule = 'CertificateStoreName'; severity = 'Error'
+                message = "The certificate store in '$($_.Value)' does not exist. Personal is only its display name; " +
+                          "the real name is My. Use Cert:\$($Matches[1])\My."
+            }
+        }
+}
+
 $root = (Resolve-Path $Path).Path
 $findings = foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1, *.psd1) {
     $relative = [IO.Path]::GetRelativePath($root, $file.FullName)
@@ -71,5 +88,6 @@ $findings = foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File -I
         [ordered]@{ file = $relative; line = $_.Line; rule = $_.RuleName; severity = "$($_.Severity)"; message = $_.Message }
     }
     Get-TypeFinding $file.FullName $relative
+    Get-CertStoreFinding $file.FullName $relative
 }
 ConvertTo-Json -InputObject @($findings) -Compress -Depth 4

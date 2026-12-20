@@ -139,6 +139,17 @@ def test_digest_summarizes_each_part_without_reasoning_and_combines_them(tmp_pat
     asks = [c for c in calls if c and "max_tokens" in c and c["messages"][0]["content"].startswith("You summarize one part")]
     assert len(asks) == len(progress) and all(c["max_tokens"] == documents.PART_SUMMARY_TOKENS for c in asks)
     assert "<document_part>" in asks[0]["messages"][1]["content"]
+    # The length rule comes after the document text, where models follow it best.
+    assert asks[0]["messages"][1]["content"].endswith(documents.DIGEST_LIMIT)
+    assert documents.DIGEST_CUT not in done["text"]
+
+
+def test_a_cut_off_part_summary_says_so(tmp_path, monkeypatch):
+    cut = lambda r: httpx.Response(200, json={"choices": [{"message": {"content": "- half a li"}, "finish_reason": "length"}]})
+    client, _ = make(tmp_path, monkeypatch, chat=cut, converter=False)
+    with client:
+        done = events(client.post("/v1/documents/digest", headers=HEADERS, json={"profile": "local", "name": "a.md", "text": "# One\n\nBody"}))[-1]
+    assert done["text"].endswith("- half a li\n\n" + documents.DIGEST_CUT)
 
 
 def test_split_parts_keeps_paragraphs_and_breaks_long_blocks(monkeypatch):

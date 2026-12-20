@@ -79,6 +79,17 @@ profiles:
             enable_thinking: true
             reasoning_effort: low
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 16384
+        backend_options:
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: low
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.
@@ -145,6 +156,17 @@ profiles:
             enable_thinking: true
             reasoning_effort: low
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 16384
+        backend_options:
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: low
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.
@@ -219,6 +241,17 @@ profiles:
             enable_thinking: true
             reasoning_effort: low
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 32768
+        backend_options:
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: low
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.
@@ -307,6 +340,18 @@ profiles:
             enable_thinking: true
             reasoning_effort: high
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 131072
+        backend_options:
+          thinking_token_budget: 4096
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: high
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.
@@ -400,6 +445,18 @@ profiles:
             enable_thinking: true
             reasoning_effort: low
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        thinking_budget_ratio: 0.25
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 131072
+        backend_options:
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: low
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.
@@ -493,6 +550,18 @@ profiles:
             enable_thinking: true
             reasoning_effort: low
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        thinking_budget_ratio: 0.25
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 32768
+        backend_options:
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: low
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.
@@ -586,6 +655,18 @@ profiles:
             enable_thinking: true
             reasoning_effort: high
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 131072
+        backend_options:
+          thinking_token_budget: 4096
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: high
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.
@@ -680,6 +761,18 @@ profiles:
             enable_thinking: true
             reasoning_effort: high
             preserve_thinking: false
+      muse-glimmer-1.5-30b:
+        # Muse Glimmer 1.5 30B (--served-model-name muse-glimmer-1.5-30b). Meta's sampling; effort, caps
+        # and window match the Qwen4 preset. Its template has no thinking off switch.
+        temperature: 1.0
+        top_p: 0.95
+        presence_penalty: 0.0
+        context_window: 131072
+        backend_options:
+          thinking_token_budget: 4096
+          top_k: 64
+          chat_template_kwargs:
+            reasoning_effort: high
       inkling-2-mini:
         # Inkling 2 Mini (needs vLLM >= 0.35 with --served-model-name inkling-2-mini).
         # Official sampling is temperature 1.0 only; Qwen's extras are not carried over.

@@ -202,6 +202,22 @@ The vLLM launch must match:
 `/tokenize` with `messages` and `add_generation_prompt` returns the same count as the chat
 request's `prompt_tokens`, so `token_count_mode: vllm` works unchanged.
 
+### Muse Glimmer 1.5 30B presets
+
+Every profile with a `qwen4-35b-a3b` preset also has a `muse-glimmer-1.5-30b` preset with the
+same effort, context window, thinking cap and image limit, and Meta's recommended sampling
+(temperature 1.0, top_p 0.95, top_k 64). The chat template accepts `low`, `medium`, `high`
+and `xhigh`, defaults to `xhigh`, and has no off switch, so summary calls send `low`.
+
+The vLLM launch must match:
+
+- A build with Muse Glimmer 1.5 support (draft vllm-project/vllm#75696 on 2026-12-18; not in 0.35).
+- `--served-model-name muse-glimmer-1.5-30b`, `--reasoning-parser muse_glimmer`, and for tool
+  profiles `--enable-auto-tool-choice --tool-call-parser muse_glimmer`.
+- `--reasoning-config` with start ` to=self<|message|>` (leading space included) and end
+  `<|eom|>`, until vllm-project/vllm#54462 merges. Without it, vLLM answers any request that
+  carries a thinking cap with HTTP 400.
+
 Response headers identify the resolved model and context:
 `X-Harness-Backend-Model`, `X-Harness-Context-Window`. The profile fingerprint covers
 all configured recipes; logs identify the actual backend and effective sampling.

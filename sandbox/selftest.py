@@ -94,6 +94,16 @@ CASES = [
      "from lint_check import powershell_lint\npowershell_lint({'a.ps1': 'Get-ChildItem Cert:/LocalMachine/My -ExpiringInDays 0 | Remove-Item -DeleteKey\\n"
      "Set-ItemProperty HKLM:/x -Name a -Value 1 -Type DWord'})",
      lambda r: "5.1): PASS" in r["stdout"] and "-DeleteKey is valid in 5.1" in r["stdout"]),
+    ("PowerShell lint fails the certificate store name Personal, in a variable or a command",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': r'''$p = 'Cert:\\LocalMachine\\Personal'\n"
+     "Get-ChildItem -Path $p\nGet-ChildItem cert:/CurrentUser/personal/ABC\n'''})",
+     lambda r: "5.1): FAIL" in r["stdout"] and "a.ps1:1: Error CertificateStoreName" in r["stdout"]
+     and "a.ps1:3: Error CertificateStoreName" in r["stdout"] and "Use Cert:\\LocalMachine\\My." in r["stdout"]),
+    ("PowerShell lint allows Personal in comments, messages and other paths",
+     "from lint_check import powershell_lint\npowershell_lint({'a.ps1': r'''# Cert:\\LocalMachine\\Personal is wrong\n"
+     "Write-Output 'Audit of Cert:\\LocalMachine\\Personal'\nGet-ChildItem 'C:\\Data\\Personal'\n"
+     "Get-ChildItem 'Cert:\\LocalMachine\\My'\n'''})",
+     lambda r: "5.1): PASS" in r["stdout"] and "CertificateStoreName" not in r["stdout"]),
     ("the PowerShell manual knows real and made-up parameters and methods",
      "from powershell_manual import powershell_help as h\nprint([h('Remove-Item', '-DeleteKey'), h('ForEach-Object', '-Parallel'), "
      "h('X509Certificate2', 'Delete'), h('X509Store', 'Remove'), h('Get-ADUser')])",

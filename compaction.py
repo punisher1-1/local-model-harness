@@ -9,7 +9,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend import gen
+from backend import gen, thinking_budget
 from images import wire, without_images
 
 log = logging.getLogger("uvicorn.error")
@@ -32,7 +32,8 @@ previous summary with the new segment without inventing omitted details. Do not 
 hidden reasoning, and do not claim to save memory. Explicitly distinguish completed
 work and questions already answered from unresolved requests. Preserve corrections
 to prior assistant answers and avoid reproducing full previous answers. Use sections
-for current goal, established facts, completed work, and open questions. Prefer compact bullets."""
+for current goal, established facts, completed work, and open questions. Prefer compact bullets.
+Keep the note under 700 words: choose what matters most for continuing and leave out the rest."""
 NOTICE = "\n\n---\n*Context compacted: older turns were summarized for this reply; the original chat remains in your client.*"
 
 
@@ -122,6 +123,27 @@ async def count_tokens(app, profile, payload, messages, timeout, tools=None):
     return count
 
 
+def minimize_thinking(payload, profile):
+    """Make a summary call reason as little as its model allows.
+
+    Models whose preset sets enable_thinking (Qwen) have an off switch. Others (Muse
+    Glimmer, Inkling) only take an effort and fall back to a high default without one, so
+    they get low effort, plus a cap of a quarter of the output when the preset has a cap.
+    """
+    fixed = payload.pop("thinking_token_budget", None)
+    kwargs = payload.get("chat_template_kwargs")
+    if kwargs is None:
+        return
+    if "reasoning_effort" in kwargs and "enable_thinking" not in kwargs:
+        kwargs["reasoning_effort"] = "low"
+        budget = thinking_budget(profile, payload["max_tokens"], fixed)
+        if budget is not None:
+            payload["thinking_token_budget"] = min(budget, payload["max_tokens"] // 4)
+        return
+    kwargs.update(enable_thinking=False, preserve_thinking=False)
+    kwargs.pop("reasoning_effort", None)
+
+
 def summary_messages(previous, segment, task=None):
     rules = SUMMARY_RULES
     data = {"previous_summary": previous, "visible_history_segment": without_images(segment)}
@@ -153,10 +175,7 @@ async def summarize_segments(app, profile, payload, principal, policy, state, qu
         "top_p": profile.top_p, "presence_penalty": 0.0,
         **deepcopy(profile.backend_options), "tool_choice": "none"}
     summary_payload = {k: v for k, v in summary_payload.items() if v is not None}
-    summary_payload.pop("thinking_token_budget", None)
-    if "chat_template_kwargs" in summary_payload:
-        summary_payload["chat_template_kwargs"].update(enable_thinking=False, preserve_thinking=False)
-        summary_payload["chat_template_kwargs"].pop("reasoning_effort", None)
+    minimize_thinking(summary_payload, profile)
     input_limit = profile.context_window - policy.max_summary_tokens - profile.context_margin
     if task is not None:
         input_limit = min(input_limit, policy.tool_result_chunk_tokens)

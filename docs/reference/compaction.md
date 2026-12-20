@@ -98,7 +98,7 @@ compaction:
 Four calls at the bundled 4,096-token limit permit at most 16,384 generated summary
 tokens in addition to the normal answer budget. Model-specific backend options and
 profile sampling are retained; thinking/preserved thinking are turned off for summary
-calls, presence penalty is zero, and tool choice is none. Tools and profile stop
+calls (models without an off switch get low effort), presence penalty is zero, and tool choice is none. Tools and profile stop
 strings are not supplied to the summarizer. Normal answer thinking and sampling are
 unchanged.
 
