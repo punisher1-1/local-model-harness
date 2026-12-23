@@ -147,7 +147,7 @@ def skill_question(policy, skill, info):
     return f"Is the user asking for this workflow: {info['title']}? {info['description']}"[:500]
 
 
-async def decide(app, profile, history, servers, memory_on, skills=(), pinned_skill=None, last_tools=frozenset()):
+async def decide(app, profile, history, servers, memory_on, skills=(), pinned_skill=None, last_tools=frozenset(), required=()):
     """Return (servers to run, whether to recall memory, skill, state for headers and logs).
 
     skill is None when the gate leaves the skills prompt alone, "" for no skill, or one
@@ -155,12 +155,13 @@ async def decide(app, profile, history, servers, memory_on, skills=(), pinned_sk
     pinned_skill is a skill that applies regardless of the gate (chosen by the user or the
     profile's default); servers it depends on are never put to the gate.
     last_tools is last_turn_tools(history) read before the footer was stripped.
+    required servers are never put to the gate: the user asked for them with a command.
     """
     policy = profile.decision_gate
     state = {"status": "disabled", "scores": {}, "skipped": []}
     if not policy.enabled:
         return servers, memory_on, None, state
-    protected = set(SKILL_SERVERS.get(pinned_skill, ()))
+    protected = set(SKILL_SERVERS.get(pinned_skill, ())) | set(required)
     kept = _kept_servers(history, servers, set(policy.servers) - protected, last_tools)
     if kept:
         state["kept"] = kept

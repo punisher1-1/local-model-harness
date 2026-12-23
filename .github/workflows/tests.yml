@@ -1,0 +1,61 @@
+name: Tests
+
+# Runs the project's own tests on the Python and Node versions in the Dockerfile,
+# which is what production builds from. A PR that bumps either is tested on the new one.
+# Not covered here: the PostgreSQL memory tests (need HARNESS_TEST_MEMORY_SOCKET)
+# and the Chromium UI test (needs HARNESS_BROWSER_TESTS=1). Both skip themselves.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the Python version from the Dockerfile
+        id: version
+        run: |
+          version=$(sed -nE 's/^FROM python:([0-9]+(\.[0-9]+)*).*/\1/p' Dockerfile)
+          echo "Python version: $version"
+          [[ $version =~ ^[0-9.]+$ ]]  # exactly one match, or fail here
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.version.outputs.version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      # Also covers sandbox/requirements.txt, whose packages are all in requirements.txt.
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q -rs
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the Node version from the Dockerfile
+        id: version
+        working-directory: .
+        run: |
+          version=$(sed -nE 's/^FROM node:([0-9]+(\.[0-9]+)*).*/\1/p' Dockerfile)
+          echo "Node version: $version"
+          [[ $version =~ ^[0-9.]+$ ]]  # exactly one match, or fail here
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.version.outputs.version }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --include=dev
+      - run: npm run build
+      - run: npm test

@@ -56,7 +56,8 @@ untracked `profiles.local.yaml`, mounted over `profiles.yaml` by
     addresses are refused. Off by default because it spends paid credits.
   - **Knowledge base (RAG)** – `rag_search` against the
     [Homelab RAG](https://github.com/punisher1-1/homelab-rag) gateway's `/v1/search`,
-    returning cited passages rather than an answer. Suits large document sets.
+    returning cited passages rather than an answer. Suits large document sets. Start a
+    message with `/rag` to make the search happen ([tools-and-models.md](docs/reference/tools-and-models.md#search-the-knowledge-base-with-rag)).
   - **Team knowledge base** – `kb_search` and `kb_read` over short articles kept in the
     harness's own SQLite file and searched by keyword. Signed-in editors write and publish
     them in Settings > Knowledge base; only published articles reach the model. Off unless

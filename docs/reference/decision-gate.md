@@ -93,6 +93,9 @@ applies: chosen with `/skill` or the picker, set as `default_skill`, or picked b
 Before this rule, the gate could pick Vault Research and drop the vault in the same request,
 leaving the model with the workflow's instructions but only RAG and web to search.
 
+**A `/rag` message keeps the knowledge base.** `rag` is never put to the gate for a message
+that starts with `/rag` (see [tools-and-models.md](tools-and-models.md)).
+
 The bundled skills have hand-written questions (`SKILL_QUESTIONS` in `decision_gate.py`).
 Any other skill gets a question built from its title and first sentence. In testing on the
 three school workflows, the hand-written questions picked the right one, or none, for 10 of

@@ -284,10 +284,12 @@ async def streamed_round(client, url, payload, timeout, emit):
     return {"choices": [{"index": 0, "message": message, "finish_reason": finish}], "usage": usage or {}, "_streamed": True}
 
 
-async def run_research(app, profile, payload, public_model, rid, principal, servers=(), progress=None):
+async def run_research(app, profile, payload, public_model, rid, principal, servers=(), progress=None, rag_first=None):
     """Bounded tool loop. progress, if given, is called as progress(kind, text) while the
     loop runs: "step" for a whole reasoning step or tool line, "reasoning" and "content"
-    for token deltas. With progress set, every round streams from the backend."""
+    for token deltas. With progress set, every round streams from the backend.
+    rag_first, if not None, makes rag_search the first tool call (the /rag command); it may
+    hold the collection to search."""
     steps = []
 
     def step(text):
@@ -362,8 +364,10 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                 force_read = (vault is not None and can_call and vault.seen and not vault.read_paths and not vault.writes
                               and vault.discovery_calls >= 2
                               and principal.can_tool(public_model,"vault_read_note",collection("vault_read_note")))
-                round_tools = ([t for t in permitted_tools if t["function"]["name"]=="vault_read_note"]
-                               if force_read else permitted_tools)
+                # The one tool this round must call, or None when the model chooses.
+                forced = ("rag_search" if rag_first is not None and can_call and not calls_used
+                          else "vault_read_note" if force_read else None)
+                round_tools = [t for t in permitted_tools if t["function"]["name"] == forced] if forced else permitted_tools
                 if retry_note:
                     retry_note = False
                     messages.append({"role": "user", "content":
@@ -392,7 +396,7 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                 if count + round_limit + profile.context_margin > profile.context_window:
                     raise HTTPException(400, "Research context budget exceeded; shorten the conversation")
                 request_payload = {**payload, "messages": messages, "stream": False,
-                    "tool_choice": ({"type":"function","function":{"name":"vault_read_note"}} if force_read else "auto") if can_call else "none",
+                    "tool_choice": ({"type":"function","function":{"name":forced}} if forced else "auto") if can_call else "none",
                     "parallel_tool_calls": False, "max_tokens": round_limit}
                 if can_call:
                     request_payload["tools"] = round_tools
@@ -435,8 +439,8 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                     log.info(json.dumps({"event": "research_round_retry", "request_id": rid, "profile": public_model,
                                          "round": round_index + 1, "round_limit": round_limit, "remaining": payload["max_tokens"] - output_used}))
                     continue
-                if force_read and not tool_calls:
-                    raise ResearchProtocolError("reserved_read_not_followed")
+                if forced and not tool_calls:
+                    raise ResearchProtocolError("reserved_read_not_followed" if force_read else "forced_search_not_followed")
                 if is_mcp and len(tool_calls) > 1:
                     raise ResearchProtocolError("mcp_requires_sequential_calls")
                 reasoning = message.get("reasoning_content") or message.get("reasoning")
@@ -483,7 +487,7 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                     return answer
                 # vLLM (like the OpenAI API) reports a call made under a forced, named tool_choice
                 # with finish_reason "stop", not "tool_calls". The call is still checked below.
-                expected = {"tool_calls", "stop"} if force_read else {"tool_calls"}
+                expected = {"tool_calls", "stop"} if forced else {"tool_calls"}
                 if choice.get("finish_reason") not in expected or not isinstance(tool_calls, list):
                     raise ResearchProtocolError("malformed_tool_completion")
                 if not can_call or len(tool_calls) > policy.max_tool_calls - calls_used:
@@ -508,6 +512,8 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                             arguments = None
                     if arguments is not None and len(json.dumps(arguments)) > limit:
                         raise ResearchProtocolError("tool_arguments_too_large")
+                    if forced == "rag_search" and rag_first and isinstance(arguments, dict):
+                        arguments = {**arguments, **rag_first}
                     # vLLM requires JSON strings on the wire and parses them for the Qwen template.
                     normalized.append({"id": cid, "type": "function", "function": {
                         "name": name, "arguments": json.dumps(arguments if isinstance(arguments, dict) else {})}})
@@ -522,8 +528,8 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                     allowed = principal.can_tool(public_model, name, collection(name))
                     app.state.identity.audit(principal, "tool", name if name in tool_names else "unregistered_tool", allowed, request_id=rid)
                     # Recheck profile, action and collection at execution; never trust model choice.
-                    if force_read and name != "vault_read_note":
-                        raise ResearchProtocolError("reserved_read_not_followed")
+                    if forced and name != forced:
+                        raise ResearchProtocolError("reserved_read_not_followed" if force_read else "forced_search_not_followed")
                     if name in tool_names:
                         principal.require_tool(public_model, name, collection(name))
                     step(describe_call(name if name in tool_names else "unregistered_tool", call["_validated_arguments"]))
@@ -531,6 +537,11 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                         result_data = store.execute(name, call["_validated_arguments"])
                     elif name in owner:
                         result_data = await stores[owner[name].id].execute(name, call["_validated_arguments"])
+                        if forced == "rag_search" and rag_first and result_data.get("error") == "unknown_collection":
+                            # The quoted phrase was part of the question, not a collection name.
+                            unscoped = {k: v for k, v in call["_validated_arguments"].items() if k != "collection"}
+                            result_data = {**await stores["rag"].execute(name, unscoped),
+                                           "note": "The quoted phrase is not a collection, so every collection was searched."}
                         # Request-wide flags, enforced in the stores rather than by prompt: once private
                         # notes or passages are in context web_read loses user-written URLs (strict), and
                         # once web text is in context vault writes need the user's request or confirmation.
@@ -583,7 +594,7 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
             "elapsed_ms": round((time.monotonic() - started) * 1000)}))
 
 
-async def research_response(app, profile, payload, public_model, stream, principal, servers=(), want_runs=False):
+async def research_response(app, profile, payload, public_model, stream, principal, servers=(), want_runs=False, rag_first=None):
     if app.state.slots.locked():
         raise HTTPException(429, "Harness concurrency limit reached", headers={"Retry-After": "1"})
     await app.state.slots.acquire()
@@ -591,7 +602,7 @@ async def research_response(app, profile, payload, public_model, stream, princip
     headers = {"X-Request-ID": rid, "X-Harness-Profile-SHA256": app.state.fingerprints[public_model]}
     if not stream:
         try:
-            result = await run_research(app, profile, payload, public_model, rid, principal, servers)
+            result = await run_research(app, profile, payload, public_model, rid, principal, servers, rag_first=rag_first)
             if not want_runs:
                 result.pop("harness_runs", None)
             return JSONResponse(result, headers=headers)
@@ -604,7 +615,7 @@ async def research_response(app, profile, payload, public_model, stream, princip
         # follows the answer. Heartbeats cover quiet stretches such as a slow tool.
         events_in = asyncio.Queue()
         task = asyncio.create_task(run_research(app, profile, payload, public_model, rid, principal, servers,
-                                                lambda kind, text: events_in.put_nowait((kind, text))))
+                                                lambda kind, text: events_in.put_nowait((kind, text)), rag_first))
         base = {"id": "chatcmpl-" + rid, "object": "chat.completion.chunk", "created": int(time.time()), "model": public_model}
         sent = 0
 

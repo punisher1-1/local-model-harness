@@ -163,6 +163,18 @@ test('attached documents replay before the text, wrapped as data, after any /ski
  assert.ok(h[2].content.startsWith('/skill apa-review\n<document name="b.md" kind="digest">') && h[2].content.endsWith('\n\nNext'));
 });
 
+test('a typed /rag stays ahead of attached documents and after the picked workflow',async()=>{
+ const {replayHistory}=await import('../src/client.js');
+ const doc={name:'a.md',text:'Body',chars:4,tokens:1};
+ const last=(...args)=>replayHistory([],...args).at(-1).content;
+ assert.equal(last('/rag What is a GPO?'),'/rag What is a GPO?');
+ assert.equal(last('/rag What is a GPO?','x'),'/skill x\n/rag What is a GPO?');
+ const plain=last('/rag What is a GPO?','',[doc]);
+ assert.ok(plain.startsWith('/rag <document name="a.md">') && plain.endsWith('</document>\n\nWhat is a GPO?'));
+ assert.ok(last('/rag "it help" bulk users','',[doc]).startsWith('/rag "it help" <document name="a.md">'));
+ assert.ok(last('/ragged edges','',[doc]).endsWith('\n\n/ragged edges'));
+});
+
 test('saved messages keep attachments without client-only fields',async()=>{
  const {storedConversation}=await import('../src/client.js');
  const data=storedConversation({profile:'p',title:'t',messages:[{id:'1',role:'user',content:'Hi',attachments:[{id:'x',name:'a.pdf',text:'T',chars:1,tokens:3,state:'ready',fits:true}]}]});

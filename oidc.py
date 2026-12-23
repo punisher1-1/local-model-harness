@@ -60,7 +60,7 @@ class OIDCClient:
         self.secret = os.getenv(config.client_secret_env, "")
         self.transport = transport
         self.meta, self.meta_at = None, 0.0
-        self.keys, self.keys_at = {}, 0.0
+        self.keys, self.keys_at = {}, float("-inf")  # never fetched; 0.0 would mean "at boot"
         self.lock = asyncio.Lock()
         issuer = urlsplit(config.issuer)
         self.host = issuer.hostname

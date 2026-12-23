@@ -53,6 +53,7 @@ from chat_memory import chat_save_response, is_command as is_save_command, not_s
 from decision_gate import DecisionPolicy, decide, decision_headers, last_turn_tools
 from client_tools import ToolCall, ToolDefinition, NamedChoice, prepare_history, RULES as CLIENT_TOOL_RULES
 from telemetry import backend_metrics, record_usage, attach_accounting
+from rag_tool import COLLECTION as RAG_COLLECTION, COMMAND_RULES as RAG_COMMAND_RULES, search_command
 from research import ResearchPolicy, NoteStore, research_response, strip_footer, run_line
 from identity import IdentityProvider
 from sessions import COOKIE as SESSION_COOKIE, SessionStore, install_sessions
@@ -576,9 +577,19 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
                 raise HTTPException(400, "Only stream_options.include_usage is supported")
         history, system_prompt, selected_skill, profile_fingerprint = select_skill(
             profile, history, app.state.prompts[body.model], app.state.fingerprints[body.model])
+        # After /skill, so the picker's "/skill <id>" line can come before a typed /rag.
+        history, rag_first = search_command(history)
         servers = selected_servers(profile, request.headers.get(MCP_HEADER))
         # Client-attached tools and an explicit tool_choice of none take precedence over harness MCP.
         servers = servers if not tool_payload.get("tools") and body.tool_choice != "none" else ()
+        if rag_first is not None:
+            if "rag" not in profile.mcp_servers:
+                raise HTTPException(400, "This profile has no knowledge base search; choose one that has it, or remove /rag")
+            if tool_payload.get("tools") or body.tool_choice == "none":
+                raise HTTPException(400, "/rag cannot be combined with client tools or tool_choice none")
+            principal.require_tool(body.model, "rag_search", RAG_COLLECTION)
+            # The command turns the knowledge base on for this message, whatever the chat has selected.
+            servers = tuple(s for s in profile.mcp_servers if s in servers or s == "rag")
         # A memory save command is answered by the harness without generation; nothing to decide.
         saving = profile.chat_memory and history and history[-1]["role"] == "user" and is_save_command(history[-1]["content"])
         recall_on = profile.memory_recall.enabled
@@ -592,11 +603,15 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
             pinned_skill = selected_skill if selected_skill not in {"auto", "none"} else (
                 profile.default_skill if selected_skill == "auto" and request.headers.get(USER_SKILL_HEADER) is None else None)
             servers, recall_on, chosen_skill, decision_state = await decide(app, profile, history, servers, recall_on,
-                                                                            skill_candidates, pinned_skill, last_tools)
+                                                                            skill_candidates, pinned_skill, last_tools,
+                                                                            required=() if rag_first is None else ("rag",))
             if chosen_skill is not None:
                 system_prompt = app.state.skill_prompts[body.model][chosen_skill]
                 profile_fingerprint = app.state.skill_fingerprints[body.model][chosen_skill]
         system_prompt, profile_fingerprint = mcp_prompt(system_prompt, profile_fingerprint, servers)
+        if rag_first is not None:
+            system_prompt += RAG_COMMAND_RULES
+            profile_fingerprint = hashlib.sha256((profile_fingerprint + "\nrag-command").encode()).hexdigest()
         user_skill = request.headers.get(USER_SKILL_HEADER)
         if user_skill is not None:
             if selected_skill not in {"auto", "none"}:
@@ -648,7 +663,7 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
             recall_state = {"status": "gated" if profile.memory_recall.enabled else "disabled", "count": 0, "bytes": 0}
         if profile.research or servers:
             result = await research_response(app, profile, payload, body.model, body.stream, principal, servers,
-                                             request.headers.get(RUNS_HEADER) == "1")
+                                             request.headers.get(RUNS_HEADER) == "1", rag_first)
             result.headers.update({**recall_headers(recall_state), **decision_headers(decision_state), **runtime_headers(profile), "X-Harness-Skill-Selection": selected_skill,
                                    "X-Harness-MCP": ",".join(servers) or "none"})
             return result

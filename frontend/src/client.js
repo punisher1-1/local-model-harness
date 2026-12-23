@@ -143,8 +143,10 @@ export function quickSkills(profile, userSkills=[], active='') {
 // harness's note in their place) so a long chat doesn't upload every image on every turn.
 export function replayHistory(messages, text, skill='', attachments=[], images=[], maxImages=Infinity) {
   const history = messages.filter(m=>m.role==='user' || m.status==='complete').map(m=>({role:m.role,text:withDocuments(m.content,m.attachments),images:m.images || []}));
-  const turn = withDocuments(text, attachments);
-  // A /skill command must stay at the very start of the message to be honored.
+  // Commands must start the message to be honored: /skill, then /rag, then any documents.
+  // A quoted collection name is repeated beside /rag, since documents would separate them.
+  const rag = /^\s*\/rag\s+(?=\S)(?=(["\u201c][^"\u201c\u201d\n]{1,40}["\u201d]\s)?)/.exec(text);
+  const turn = rag && attachments.length ? '/rag ' + (rag[1] || '') + withDocuments(text.slice(rag[0].length), attachments) : withDocuments(text.trimStart().startsWith('/rag') ? text.trimStart() : text, attachments);
   history.push({role:'user',text:skill && !userSkillId(skill)?`/skill ${skill}\n${turn}`:turn,images});
   let keep = maxImages;
   for (let i = history.length - 1; i >= 0; i--) {

@@ -10,7 +10,9 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 
+from fastapi import HTTPException
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -19,6 +21,16 @@ from mcp_client import invalid_arguments, trusted_url, unavailable
 COLLECTION = "knowledge_base"
 NAMES = frozenset({"rag_search"})
 TEXT_CAP = 4000
+COLLECTION_NAME = r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}"
+COMMAND = re.compile(r"/rag(?=\s|$)")
+# A quoted name right after the command, straight or curly quotes: /rag "it help" question
+QUOTED = re.compile(r"[\"\u201c](" + COLLECTION_NAME + r")[\"\u201d](?=\s)")
+COMMAND_RULES = """
+
+For this request the user asked for a knowledge base search with /rag, so rag_search is your
+first tool call. Write the query from their question, adding the product or document names
+it refers to from earlier in the conversation. If the passages are about something else,
+search again with different terms before saying the knowledge base does not cover it."""
 MAX_BYTES = 262144
 
 
@@ -63,6 +75,26 @@ Cite the passages your answer relies on with the title and locator exactly as re
 (for example "PMBOK_7th_Edition — §2.8.5.3, p. 127"); never invent a page or section.
 When weak is true or no passage answers the question, say briefly that the knowledge
 base did not cover it, then answer normally. If passages disagree, say so."""
+
+
+def search_command(history):
+    """Read a leading /rag in the final user message: (history without it, search or None).
+
+    The search is {} or {"collection": name}. A quoted phrase after the command may be a
+    collection or just part of the question, so it also stays in the text the model reads;
+    the tool loop searches everything when the gateway does not know the name.
+    """
+    if not history or history[-1]["role"] != "user":
+        return history, None
+    content = history[-1].get("content") or ""
+    command = COMMAND.match(content)
+    if not command:
+        return history, None
+    rest = content[command.end():].strip()
+    if not rest:
+        raise HTTPException(400, "Add a question after /rag, for example: /rag how do I create bulk users?")
+    quoted = QUOTED.match(rest)
+    return [*history[:-1], {**history[-1], "content": rest}], {"collection": quoted.group(1)} if quoted else {}
 
 
 class RagStore:

@@ -22,7 +22,7 @@ jobs:
       GITLEAKS_VERSION: "8.30.1"   # pin; bump deliberately (same as brew)
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0   # scan every commit, not just the latest snapshot
 

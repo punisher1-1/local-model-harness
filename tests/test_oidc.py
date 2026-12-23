@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import time
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -238,6 +239,15 @@ def test_key_rotation_refreshes_jwks_once_and_rejects_unknown_keys(lab, monkeypa
         provider.sign_with = "rogue"
         _, done = sign_in(client, provider)
         assert done.headers["location"] == "/chat/?auth_error=invalid_token" and provider.jwks_requests == 2
+
+
+def test_sign_in_works_right_after_the_host_boots(lab, monkeypatch):
+    # time.monotonic() counts from boot, so the refresh rate limit must not block the first key fetch.
+    monkeypatch.setattr(oidc, "time", SimpleNamespace(monotonic=lambda: 5.0))
+    client, provider = lab()
+    with client:
+        _, done = sign_in(client, provider)
+        assert done.headers["location"] == "/chat/" and provider.jwks_requests == 1
 
 
 def test_algorithm_must_match_the_published_key(lab):

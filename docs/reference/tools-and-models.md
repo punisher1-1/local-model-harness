@@ -352,3 +352,30 @@ forward and does not disable reasoning for the current answer.
 Output budgets are unchanged and cover reasoning plus the final response. Inspect
 finish_reason and usage if a complex request consumes the budget before answering.
 Benchmark chat generation separately from compaction calls.
+
+## Search the knowledge base with /rag
+
+The model normally decides whether to call `rag_search`. Start a message with `/rag` to
+make that search its first tool call, on any turn of a chat:
+
+```text
+/rag how do I create bulk users in ADManager Plus?
+/rag "it help" how do I create bulk users in ADManager Plus?
+```
+
+- It applies to that message only. After the first search the model may search again, use
+  the chat's other tools, or answer.
+- It works on any profile that lists `rag` in `mcp_servers`, even when the chat has the
+  knowledge base turned off. The decision gate cannot drop it. Other profiles return 400,
+  as does a `/rag` with no question. Identity grants still apply.
+- A quoted phrase right after the command is tried as a collection name for that first
+  search. If it is not a collection, everything is searched, so quoting an error message is
+  safe.
+- With `/skill`, put `/skill <id>` first and `/rag` second. The chat UI does this when a
+  workflow is picked.
+- Clients that put text before the user's message prevent recognition, as with `/skill`.
+
+The model still writes the query, so `/rag` guarantees a search, not a good match or a
+document that holds the answer. The activity line under the reply shows `rag_search` when
+it ran. The harness sends a named `tool_choice`; a model server that ignores it gets a 502
+with `forced_search_not_followed` rather than an answer from memory.
