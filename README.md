@@ -62,6 +62,9 @@ untracked `profiles.local.yaml`, mounted over `profiles.yaml` by
     harness's own SQLite file and searched by keyword. Signed-in editors write and publish
     them in Settings > Knowledge base; only published articles reach the model. Off unless
     a profile turns it on ([ADR-008](docs/adr/ADR-008-team-knowledge-base.md)).
+- **Claim check** – `/check <claim>` checks one claim in a clean context with the Python
+  sandbox and answers Supported, Refuted or Couldn't verify. Off unless a profile sets
+  `claim_check` ([tools-and-models.md](docs/reference/tools-and-models.md#check-one-claim-with-check)).
 - **Client tools** – `local-tools` accepts OpenAI function schemas from BoltAI or Open
   WebUI and returns tool calls for the client to execute ([tools-and-models.md](docs/reference/tools-and-models.md)).
 - **Skills / workflows** – trusted repository Markdown in `skills/`, selected per
@@ -161,7 +164,7 @@ Each profile in `profiles.yaml` controls:
 | Model and sampling | `backend_model`, `backend_presets`, `temperature`, `top_p`, `presence_penalty`, `seed`, `stop`, `backend_options` |
 | Reasoning | `chat_template_kwargs` (effort), `thinking_token_budget` or `thinking_budget_ratio` |
 | Budget | `max_output_tokens`, `context_window`, `context_margin`, `token_count_mode`, `overflow`, `request_timeout_seconds`, `mcp_round_output_tokens` |
-| Tools | `mcp_servers`, `mcp_default`, `client_tools`, `verify_numbers`, `research` |
+| Tools | `mcp_servers`, `mcp_default`, `client_tools`, `verify_numbers`, `claim_check`, `research` |
 | Memory and history | `memory_recall`, `chat_memory`, `compaction` |
 | Client overrides | `allow_client_params` (empty by default; output limits are always capped) |
 

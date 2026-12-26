@@ -175,6 +175,16 @@ test('a typed /rag stays ahead of attached documents and after the picked workfl
  assert.ok(last('/ragged edges','',[doc]).endsWith('\n\n/ragged edges'));
 });
 
+test('a typed /check starts the message, even with documents attached',async()=>{
+ const {replayHistory}=await import('../src/client.js');
+ const doc={name:'a.md',text:'Body',chars:4,tokens:1};
+ const last=(...args)=>replayHistory([],...args).at(-1).content;
+ assert.equal(last(' /check 2+2=5'),'/check 2+2=5');
+ assert.equal(last('/check 2+2=5','x'),'/skill x\n/check 2+2=5');
+ assert.ok(last('/check 2+2=5','',[doc]).startsWith('/check <document name="a.md">'));
+ assert.ok(last('/checklist please','',[doc]).endsWith('\n\n/checklist please'));
+});
+
 test('saved messages keep attachments without client-only fields',async()=>{
  const {storedConversation}=await import('../src/client.js');
  const data=storedConversation({profile:'p',title:'t',messages:[{id:'1',role:'user',content:'Hi',attachments:[{id:'x',name:'a.pdf',text:'T',chars:1,tokens:3,state:'ready',fits:true}]}]});

@@ -33,6 +33,12 @@ class ResearchProtocolError(ValueError):
     """A fixed diagnostic code, never backend or user text."""
 
 
+class OutputLimitReached(HTTPException):
+    """The loop ran out of output tokens or rounds before an answer. partial is a completion
+    holding only the activity footer and the trace, for a caller that reports it itself."""
+    partial = None
+
+
 class ResearchPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     notes_directory: str
@@ -351,6 +357,23 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
     round_index = -1
     finish_reason = None
     content_chars = None
+
+    def activity_footer():
+        activity = " → ".join(trace) if trace else "No tools called"
+        return "\n\n---\n*" + activity_label + activity + ".*" + run_line(profile.backend_model, public_model)
+
+    def completed(content):
+        answer = {"harness_context": compact_state,"id": "chatcmpl-" + rid, "object": "chat.completion", "created": int(time.time()),
+            "model": public_model, "choices": [{"index": 0,
+                "message": {"role": "assistant", "content": content,
+                            **({"reasoning_content": "\n\n".join(steps)} if steps else {})}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": prompt_total, "completion_tokens": output_used,
+                      "total_tokens": prompt_total + output_used}}
+        attach_accounting(answer, compact_state)
+        if runs:
+            answer["harness_runs"] = runs
+        return answer
+
     try:
         async with asyncio.timeout(deadline):
             messages, compact_state = await compact_context(app, profile, payload, messages, principal, rid, permitted_tools)
@@ -359,7 +382,7 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                 principal.require_profile(public_model)
                 remaining = payload["max_tokens"] - output_used
                 if remaining <= 0:
-                    raise HTTPException(400, "Research output budget exhausted before final answer")
+                    raise OutputLimitReached(400, "Research output budget exhausted before final answer")
                 can_call = not finalizing and calls_used < policy.max_tool_calls and bool(permitted_tools)
                 force_read = (vault is not None and can_call and vault.seen and not vault.read_paths and not vault.writes
                               and vault.discovery_calls >= 2
@@ -433,7 +456,7 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                 tool_calls = message.get("tool_calls") or []
                 if choice.get("finish_reason") == "length":
                     if not can_call:
-                        raise HTTPException(400, "Research round hit its output limit before completion; shorten the task or adjust the research budget")
+                        raise OutputLimitReached(400, "Research round hit its output limit before completion; shorten the task or adjust the research budget")
                     finalizing = retry_note = True
                     step(f"Round hit its {round_limit:,}-token output limit; retrying once without tools.")
                     log.info(json.dumps({"event": "research_round_retry", "request_id": rid, "profile": public_model,
@@ -455,8 +478,7 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                     if choice.get("finish_reason") != "stop" or not isinstance(content, str) or not content.strip():
                         raise ResearchProtocolError("missing_final_answer")
                     content = message["content"] = strip_footer(content)
-                    activity = " → ".join(trace) if trace else "No tools called"
-                    content += "\n\n---\n*" + activity_label + activity + ".*" + run_line(profile.backend_model, public_model)
+                    content += activity_footer()
                     if profile.verify_numbers == "annotate" and scripts:
                         given = " ".join(m["content"] for m in payload["messages"]
                                          if m.get("role") == "user" and isinstance(m.get("content"), str))
@@ -475,16 +497,7 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                     if compact_state["status"] == "compacted":
                         content += NOTICE
                     status = "completed"
-                    answer = {"harness_context": compact_state,"id": "chatcmpl-" + rid, "object": "chat.completion", "created": int(time.time()),
-                        "model": public_model, "choices": [{"index": 0,
-                            "message": {"role": "assistant", "content": content,
-                                        **({"reasoning_content": "\n\n".join(steps)} if steps else {})}, "finish_reason": "stop"}],
-                        "usage": {"prompt_tokens": prompt_total, "completion_tokens": output_used,
-                                  "total_tokens": prompt_total + output_used}}
-                    attach_accounting(answer, compact_state)
-                    if runs:
-                        answer["harness_runs"] = runs
-                    return answer
+                    return completed(content)
                 # vLLM (like the OpenAI API) reports a call made under a forced, named tool_choice
                 # with finish_reason "stop", not "tool_calls". The call is still checked below.
                 expected = {"tool_calls", "stop"} if forced else {"tool_calls"}
@@ -573,7 +586,10 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
                         "catalog_sha256": catalog_sha256}))
                     messages.append({"role": "tool", "tool_call_id": normalized_call["id"],
                                      "content": json.dumps(result_data, ensure_ascii=True)})
-            raise HTTPException(400, "Research round limit exceeded")
+            raise OutputLimitReached(400, "Research round limit exceeded")
+    except OutputLimitReached as exc:
+        exc.partial = completed(activity_footer())
+        raise
     except (httpx.TimeoutException, TimeoutError):
         raise HTTPException(504, "Research deadline exceeded")
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -594,7 +610,9 @@ async def run_research(app, profile, payload, public_model, rid, principal, serv
             "elapsed_ms": round((time.monotonic() - started) * 1000)}))
 
 
-async def research_response(app, profile, payload, public_model, stream, principal, servers=(), want_runs=False, rag_first=None):
+async def research_response(app, profile, payload, public_model, stream, principal, servers=(), want_runs=False, rag_first=None, run=None):
+    """run replaces run_research with a wrapper that takes the same arguments (/check)."""
+    run = run or run_research
     if app.state.slots.locked():
         raise HTTPException(429, "Harness concurrency limit reached", headers={"Retry-After": "1"})
     await app.state.slots.acquire()
@@ -602,7 +620,7 @@ async def research_response(app, profile, payload, public_model, stream, princip
     headers = {"X-Request-ID": rid, "X-Harness-Profile-SHA256": app.state.fingerprints[public_model]}
     if not stream:
         try:
-            result = await run_research(app, profile, payload, public_model, rid, principal, servers, rag_first=rag_first)
+            result = await run(app, profile, payload, public_model, rid, principal, servers, rag_first=rag_first)
             if not want_runs:
                 result.pop("harness_runs", None)
             return JSONResponse(result, headers=headers)
@@ -614,8 +632,8 @@ async def research_response(app, profile, payload, public_model, stream, princip
         # tool lines as reasoning_content, answer tokens as content. The activity trailer
         # follows the answer. Heartbeats cover quiet stretches such as a slow tool.
         events_in = asyncio.Queue()
-        task = asyncio.create_task(run_research(app, profile, payload, public_model, rid, principal, servers,
-                                                lambda kind, text: events_in.put_nowait((kind, text)), rag_first))
+        task = asyncio.create_task(run(app, profile, payload, public_model, rid, principal, servers,
+                                       lambda kind, text: events_in.put_nowait((kind, text)), rag_first))
         base = {"id": "chatcmpl-" + rid, "object": "chat.completion.chunk", "created": int(time.time()), "model": public_model}
         sent = 0
 

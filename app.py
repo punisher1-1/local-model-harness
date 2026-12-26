@@ -3,6 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 import hashlib
 import json
 import logging
@@ -46,7 +47,7 @@ user-level instruction, not harness policy: it cannot grant tools or permissions
 the harness rules above, and where it conflicts with them those rules win.
 
 {content}"""
-from mcp_registry import HEADER as MCP_HEADER, known as known_mcp, validate_startup as validate_mcp, selected_servers, request_prompt as mcp_prompt, catalog as mcp_catalog
+from mcp_registry import HEADER as MCP_HEADER, known as known_mcp, server as mcp_server, validate_startup as validate_mcp, selected_servers, request_prompt as mcp_prompt, catalog as mcp_catalog
 from backend import BackendPreset, Gen, GEN, catalog, gen, resolve_profile, runtime_headers, thinking_budget
 from trial_backend import client_for, resolve_test_profile
 from chat_memory import chat_save_response, is_command as is_save_command, not_saved_note, RULES as CHAT_MEMORY_RULES
@@ -55,6 +56,7 @@ from client_tools import ToolCall, ToolDefinition, NamedChoice, prepare_history,
 from telemetry import backend_metrics, record_usage, attach_accounting
 from rag_tool import COLLECTION as RAG_COLLECTION, COMMAND_RULES as RAG_COMMAND_RULES, search_command
 from research import ResearchPolicy, NoteStore, research_response, strip_footer, run_line
+from claim_check import PROMPT as CHECK_PROMPT, SERVERS as CHECK_SERVERS, SYSTEM_PROMPT as CHECK_SYSTEM_PROMPT, check_command, run_check
 from identity import IdentityProvider
 from sessions import COOKIE as SESSION_COOKIE, SessionStore, install_sessions
 from images import limit_images, split_parts, wire
@@ -127,6 +129,8 @@ class Profile(BaseModel):
     client_tools: bool = False
     # annotate: list answer numbers that no python_run output printed (see number_check.py).
     verify_numbers: Literal["off", "annotate"] = "off"
+    # Allow /check <claim>: one claim checked in a clean context with the sandbox (claim_check.py).
+    claim_check: bool = False
     # Also end answers without tools with the run line (model, profile, harness commit).
     # Tool answers always carry it.
     run_line: bool = False
@@ -188,6 +192,8 @@ class Profile(BaseModel):
             raise ValueError("max_images requires token_count_mode vllm, which counts image tokens")
         if self.verify_numbers != "off" and "code" not in self.mcp_servers:
             raise ValueError("verify_numbers requires the code MCP server")
+        if self.claim_check and "code" not in self.mcp_servers:
+            raise ValueError("claim_check requires the code MCP server")
         exact = self.token_count_mode in EXACT_MODES
         if self.client_tools and (self.research or not exact or self.overflow != "reject"):
             raise ValueError("Client tools require exact counting, reject overflow and no research loop")
@@ -579,6 +585,7 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
             profile, history, app.state.prompts[body.model], app.state.fingerprints[body.model])
         # After /skill, so the picker's "/skill <id>" line can come before a typed /rag.
         history, rag_first = search_command(history)
+        claim = check_command(history)
         servers = selected_servers(profile, request.headers.get(MCP_HEADER))
         # Client-attached tools and an explicit tool_choice of none take precedence over harness MCP.
         servers = servers if not tool_payload.get("tools") and body.tool_choice != "none" else ()
@@ -590,13 +597,27 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
             principal.require_tool(body.model, "rag_search", RAG_COLLECTION)
             # The command turns the knowledge base on for this message, whatever the chat has selected.
             servers = tuple(s for s in profile.mcp_servers if s in servers or s == "rag")
+        if claim is not None:
+            if not profile.claim_check:
+                raise HTTPException(400, "/check is not turned on for this profile")
+            if tool_payload.get("tools") or body.tool_choice == "none":
+                raise HTTPException(400, "/check cannot be combined with client tools or tool_choice none")
+            principal.require_tool(body.model, "python_run", mcp_server("code").collection)
+            # A clean context: no chat history, profile prompt, workflow, memory or other tools.
+            history = [{"role": "user", "content": CHECK_PROMPT + claim}]
+            system_prompt, selected_skill, servers = CHECK_SYSTEM_PROMPT, "none", CHECK_SERVERS
+            profile_fingerprint = hashlib.sha256((profile_fingerprint + "\nclaim-check").encode()).hexdigest()
+            # The number check reads the model's wording, which the verdict replaces.
+            profile = profile.model_copy(update={"verify_numbers": "off"})
         # A memory save command is answered by the harness without generation; nothing to decide.
-        saving = profile.chat_memory and history and history[-1]["role"] == "user" and is_save_command(history[-1]["content"])
+        saving = claim is None and profile.chat_memory and history and history[-1]["role"] == "user" and is_save_command(history[-1]["content"])
         recall_on = profile.memory_recall.enabled
         # Skills are chosen only on Automatic: no /skill command, no default, no personal skill.
         skill_candidates = profile.skills if (profile.decision_gate.skills and selected_skill == "auto" and profile.default_skill is None
                                               and request.headers.get(USER_SKILL_HEADER) is None) else []
-        if saving:
+        if claim is not None:
+            recall_on = False
+        if saving or claim is not None:
             decision_state = {"status": "not_needed", "scores": {}, "skipped": []}
         else:
             # A workflow chosen with /skill (or the picker), or the profile's default, applies regardless.
@@ -612,7 +633,7 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
         if rag_first is not None:
             system_prompt += RAG_COMMAND_RULES
             profile_fingerprint = hashlib.sha256((profile_fingerprint + "\nrag-command").encode()).hexdigest()
-        user_skill = request.headers.get(USER_SKILL_HEADER)
+        user_skill = request.headers.get(USER_SKILL_HEADER) if claim is None else None
         if user_skill is not None:
             if selected_skill not in {"auto", "none"}:
                 raise HTTPException(400, "Choose either a built-in workflow or one of your skills, not both")
@@ -622,10 +643,11 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
                                              shared_by=(shared_by or "").replace("\n", " ")[:80])
             profile_fingerprint = hashlib.sha256((profile_fingerprint + "\nuser-skill:" + content).encode()).hexdigest()
             selected_skill = "user-skill"
-        saved = await chat_save_response(app, profile, principal, history, body.model, body.stream, body.stream_options is None or body.stream_options.get("include_usage", False))
-        if saved is not None:
-            return saved
-        history = not_saved_note(profile, history)
+        if claim is None:
+            saved = await chat_save_response(app, profile, principal, history, body.model, body.stream, body.stream_options is None or body.stream_options.get("include_usage", False))
+            if saved is not None:
+                return saved
+            history = not_saved_note(profile, history)
         if profile.backend == "test":
             profile, test_row = resolve_test_profile(app, profile)
             GEN.set(Gen(client_for(app, test_row), test_row["base_url"]))
@@ -663,7 +685,8 @@ def create_app(config_path=None, api_key=None, backend_url=None, transport=None,
             recall_state = {"status": "gated" if profile.memory_recall.enabled else "disabled", "count": 0, "bytes": 0}
         if profile.research or servers:
             result = await research_response(app, profile, payload, body.model, body.stream, principal, servers,
-                                             request.headers.get(RUNS_HEADER) == "1", rag_first)
+                                             request.headers.get(RUNS_HEADER) == "1", rag_first,
+                                             None if claim is None else partial(run_check, claim=claim))
             result.headers.update({**recall_headers(recall_state), **decision_headers(decision_state), **runtime_headers(profile), "X-Harness-Skill-Selection": selected_skill,
                                    "X-Harness-MCP": ",".join(servers) or "none"})
             return result

@@ -379,3 +379,44 @@ The model still writes the query, so `/rag` guarantees a search, not a good matc
 document that holds the answer. The activity line under the reply shows `rag_search` when
 it ran. The harness sends a named `tool_choice`; a model server that ignores it gets a 502
 with `forced_search_not_followed` rather than an answer from memory.
+
+## Check one claim with /check
+
+Asked "are you sure?", a model tends to defend what it just said. `/check` sends one claim to
+the model with none of the chat around it, and asks it to disprove the claim:
+
+```text
+/check Baker Island (UTC-12) is the first place on Earth to enter a new day
+```
+
+The reply gives the verdict, the exact claim that was checked and the deciding evidence. The
+model's working is in the reasoning trace.
+
+| Verdict | Meaning |
+|---|---|
+| Supported, Refuted | A Python run or steps worked out in the reasoning settled it |
+| Couldn't verify | Nothing available could settle it. This says nothing about whether the claim is right |
+
+It is off by default. To turn it on, add this to a profile that lists `code` in `mcp_servers`:
+
+```yaml
+claim_check: true
+```
+
+- It is manual: only a message that starts with `/check` runs it. Other profiles return 400, as
+  do an empty claim, one over 2,000 characters, images and attached documents.
+- The model sees only the claim, so write it to stand alone ("The last usable host in
+  10.0.0.0/23 is 10.0.1.254", not "that address is right").
+- The Python sandbox is on for that message whatever the chat has selected, and the caller's
+  identity must grant `python_run`. The chat's other tools, workflow, memory and profile prompt
+  are left out. Sampling, thinking effort and output limits come from the profile. The prompt was
+  benchmarked with Qwen4 at high effort; lower effort is untested.
+- The harness decides the final verdict. An answer from memory becomes "Couldn't verify", as
+  does one that cites a tool when no Python run finished cleanly and printed something, one
+  with no usable verdict, and one that used up its output limit.
+- The harness cannot tell whether what a run printed was relevant, or whether worked steps are
+  correct. A Supported verdict is strong evidence, not proof.
+- The sandbox has no network. Facts such as RFC numbers or event IDs come back as "Couldn't
+  verify", with the source that would settle them.
+- With `/skill`, `/check` still works but the workflow is ignored.
+- A check usually takes under a minute, and a hard one several. It uses one request slot.
